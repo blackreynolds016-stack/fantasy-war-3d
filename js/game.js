@@ -1,6 +1,6 @@
 /* game.js — simulación completa de la batalla (sin gráficos). Los dibujos leen `game.units`, `game.projectiles` y `game.drain()` (eventos).
    Equipo 0 = jugador (avanza hacia +X), equipo 1 = IA (avanza hacia -X). */
-import { UNITS, ORDER, attackTimes } from './units.js';
+import { UNITS, ORDER, ARMY_CAP, attackTimes } from './units.js';
 import { Economy, UPGRADES, START_GOLD } from './economy.js';
 import { computeDamage, pickTarget, inRange, baseEdge, Projectile, DETECT, BASE_HALF, TOWER } from './combat.js';
 import { AI } from './ai.js';
@@ -52,9 +52,14 @@ export class Game {
     const d = UNITS[id], eco = this.eco[team], tr = this.train[team][id];
     if (this.over) return 'fin'; if (!d) return 'desconocida';
     if (team === 0 && !this.unlocked.includes(id)) return 'bloqueada';
-    if (tr.queue >= 4) return 'cola'; if (eco.popFree() < d.pop) return 'poblacion'; if (!eco.canAfford(d.cost)) return 'monedas';
+    if (tr.queue >= 4) return 'cola'; if (this.liveCount(team) + this.queued(team) >= ARMY_CAP) return 'limite';   // no se cobra nada
+    if (eco.popFree() < d.pop) return 'poblacion'; if (!eco.canAfford(d.cost)) return 'monedas';
     return null;
   }
+  /** Unidades vivas del ejército (las que mueren y se desvanecen ya no cuentan). */
+  liveCount(team) { let n = 0; for (const u of this.units) if (u.team === team && u.state !== 'dead') n++; return n; }
+  /** Unidades ya pagadas que esperan en las colas de reclutamiento. */
+  queued(team) { let n = 0; for (const id of ORDER) n += this.train[team][id].queue; return n; }
   recruit(team, id) {
     const why = this.canRecruit(team, id); if (why) return { ok: false, reason: why };
     const d = UNITS[id], eco = this.eco[team]; eco.spend(d.cost); eco.popUsed += d.pop; this.train[team][id].queue++;
@@ -65,6 +70,7 @@ export class Game {
     if (ok) this.emit({ t: 'upgrade', team, k, level: this.eco[team].level[k] }); return ok;
   }
   spawn(team, id) {
+    if (this.liveCount(team) >= ARMY_CAP) return null;
     const d = UNITS[id], base = this.bases[team], dir = team === 0 ? 1 : -1, zh = this.map.zHalf - 0.6;
     const lane = (this.rand() * 2 - 1) * zh;
     const hpMul = team === 1 ? this.aiHpMul : 1;
@@ -88,7 +94,11 @@ export class Game {
     this.ai.update(dt);
     for (const t of [0, 1]) for (const id of ORDER) {
       const tr = this.train[t][id]; if (!tr.queue) continue;
-      tr.t += dt; if (tr.t >= UNITS[id].recruit) { tr.t = 0; tr.queue--; this.spawn(t, id); }
+      tr.t += dt;
+      if (tr.t >= UNITS[id].recruit) {
+        if (this.liveCount(t) >= ARMY_CAP) { tr.t = UNITS[id].recruit; continue; }   // ejército completo: la tropa pagada espera su turno, sin perder nada
+        tr.t = 0; tr.queue--; this.spawn(t, id);
+      }
     }
     this.alive[0].length = 0; this.alive[1].length = 0; for (const u of this.units) if (u.state !== 'dead') this.alive[u.team].push(u);
     for (const u of this.units) if (u.state !== 'dead') this.updateUnit(u, dt);

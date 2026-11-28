@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { UNITS, ORDER, attackTimes } from './units.js';
+import * as Tex from './textures.js';
 
 export const templates = {};   // id -> { scene, clips:Map } | { fallback:true }
 export async function loadModels(onProgress, base = './models/') {
@@ -13,7 +14,7 @@ export async function loadModels(onProgress, base = './models/') {
       const clips = new Map(g.animations.map(a => [a.name, a]));
       const ok = ['idle', 'walk', 'run', 'attack', 'hit', 'die', 'win'].every(n => clips.has(n));
       let skinned = false; g.scene.traverse(o => { if (o.isSkinnedMesh) skinned = true; });
-      if (ok && skinned) templates[id] = { scene: g.scene, clips }; else { templates[id] = { fallback: true }; failed.push(id); }
+      if (ok && skinned) { templates[id] = { scene: g.scene, clips }; g.scene.traverse(o => { if (o.isMesh && o.material) { o.material.userData.unit = id; Tex.register(o.material, id, o.material.name === 'team'); } }); } else { templates[id] = { fallback: true }; failed.push(id); }
       onProgress && onProgress(++done / ORDER.length); res();
     }, undefined, () => { templates[id] = { fallback: true }; failed.push(id); onProgress && onProgress(++done / ORDER.length); res(); });
   })));
@@ -21,12 +22,14 @@ export async function loadModels(onProgress, base = './models/') {
 }
 
 const fbGeo = new THREE.CapsuleGeometry(0.28, 0.9, 4, 8);
-const teamMats = {};   // `${id}:${team}` y 'fb:team' -> material con el color del ejército
+const teamMats = {};   // `${uuid}:${team}` -> material con el color del ejército (se reutiliza entre soldados)
 export function setTeamColors(colors) {
-  for (const k of Object.keys(teamMats)) delete teamMats[k]; teamMats.colors = colors;
+  for (const k of Object.keys(teamMats)) { if (k !== 'colors') { Tex.unregister(teamMats[k]); teamMats[k].dispose(); } delete teamMats[k]; } teamMats.colors = colors;
 }
 function teamMat(base, team) {
-  const key = base.uuid + ':' + team; if (!teamMats[key]) { const m = base.clone(); m.color.setHex(teamMats.colors[team]); teamMats[key] = m; } return teamMats[key];
+  const key = base.uuid + ':' + team;
+  if (!teamMats[key]) { const m = base.clone(); m.color.setHex(teamMats.colors[team]); teamMats[key] = m; Tex.register(m, base.userData.unit, true); }
+  return teamMats[key];
 }
 
 const FADE = 0.15;
@@ -37,7 +40,7 @@ export class UnitView {
     this.fallback = !!t.fallback; this.hitLeft = 0; this.prev = ''; this.cur = null; this.curName = ''; this.skip = 0; this.fade = 0;
     if (this.fallback) {
       const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(this.def.color), roughness: .7 }); this.body = new THREE.Mesh(fbGeo, mat); this.body.position.y = 0.75; this.body.castShadow = shadows; this.root.add(this.body);
-      const flag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: teamMats.colors[u.team] })); flag.position.set(-.25, 1.2, 0); this.root.add(flag);
+      const flag = this.flag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.3), new THREE.MeshStandardMaterial({ color: teamMats.colors[u.team] })); flag.position.set(-.25, 1.2, 0); this.root.add(flag);
     } else {
       this.model = cloneSkinned(t.scene); this.root.add(this.model);
       this.model.traverse(o => { if (o.isMesh) { o.castShadow = shadows; o.frustumCulled = false; if (o.material && o.material.name === 'team') o.material = teamMat(o.material, u.team); } });
@@ -76,5 +79,8 @@ export class UnitView {
     // animación: fuera de pantalla se actualiza a menor ritmo
     if (vis) { this.mixer.update(dt + this.skip); this.skip = 0; } else { this.skip += dt; if (this.skip > 0.3) { this.mixer.update(this.skip); this.skip = 0; } }
   }
-  dispose() { if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); } }
+  dispose() {   // la geometría, los materiales y las texturas de los .glb son compartidos: aquí NO se liberan
+    if (this.mixer) { this.mixer.stopAllAction(); this.mixer.uncacheRoot(this.model); }
+    if (this.fallback) { this.body.material.dispose(); this.flag.geometry.dispose(); this.flag.material.dispose(); }
+  }
 }

@@ -1,5 +1,5 @@
 /* ui.js — menús, HUD y botones de reclutamiento. No toca Three.js: solo DOM y el estado de `game`. */
-import { UNITS, ORDER, DAMAGE_MULT, counters } from './units.js';
+import { UNITS, ORDER, ARMY_CAP, DAMAGE_MULT, counters } from './units.js';
 import { UPGRADES } from './economy.js';
 import { MAPS, MAP_ORDER, ARMIES } from './maps.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
@@ -8,7 +8,7 @@ import { LEVELS, FORGE, UNIT_UNLOCK, HERO_UNLOCK } from './campaign.js';
 const $ = (id) => document.getElementById(id);
 const DIFFS = [['facil', 'Fácil', 'Enemigo lento y torpe'], ['normal', 'Normal', 'Pelea pareja'], ['dificil', 'Difícil', 'Enemigo rápido y listo']];
 const ARM = { ligera: 'LIG', pesada: 'PES', grande: 'GRA' }, DT = { filo: 'filo', perforante: 'perforante', contundente: 'contundente', magico: 'mágico' };
-const REASON = { monedas: 'Faltan monedas', poblacion: 'Población llena', cola: 'Cola llena (máx. 4)', bloqueada: 'Se desbloquea en la campaña', fin: '' };
+const REASON = { limite: 'Ejército completo (9)', monedas: 'Faltan monedas', poblacion: 'Población llena', cola: 'Cola llena (máx. 4)', bloqueada: 'Se desbloquea en la campaña', fin: '' };
 const fmtTime = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 
 export class UI {
@@ -181,6 +181,7 @@ export class UI {
     const e = g.eco[0];
     $('h-gold').textContent = Math.floor(e.gold); $('h-inc').textContent = '+' + e.income.toFixed(0) + '/s';
     $('h-pop').textContent = e.popUsed + '/' + e.popCap;
+    const live = g.liveCount(0), full = live + g.queued(0) >= ARMY_CAP; $('h-army').textContent = live + '/' + ARMY_CAP; $('h-army').style.color = full ? '#ff9a6a' : '';
     $('h-b0').style.width = (100 * g.bases[0].hp / g.bases[0].maxHp) + '%'; $('h-b1').style.width = (100 * g.bases[1].hp / g.bases[1].maxHp) + '%';
     $('h-t0').style.width = (100 * g.towers[0].hp / g.towers[0].maxHp) + '%'; $('h-t1').style.width = (100 * g.towers[1].hp / g.towers[1].maxHp) + '%';
     const hb = $('h-hero'), hid = g.hero[0];

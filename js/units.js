@@ -45,6 +45,8 @@ export const UNITS = {
   gigante:   { id: 'gigante',   name: 'Coloso',             role: 'Gigante',            desc: 'Enorme. Su garrote golpea en área y derriba bases. Lento y caro.',
                hp: 760, dmg: 40, def: 6, speed: 1.9, range: 2.4, atk: 1.80, cost: 420, recruit: 8.0, pop: 4, armor: 'grande', dtype: 'contundente', style: 'club',   scale: 2.1, siege: 2.0, tier: 4, inc: 2.4, color: '#a07a50', splash: 2.4 },
 };
+/** Máximo de unidades vivas a la vez por ejército (18 en total entre los dos). Se aplica en la lógica del juego, no solo en la interfaz. */
+export const ARMY_CAP = 9;
 export const ORDER = ['recluta', 'escudero', 'lancero', 'arquero', 'ballestero', 'asesino', 'samurai', 'barbaro', 'caballero', 'sacerdote', 'mago', 'gigante'];
 
 export function attackTimes(def) {

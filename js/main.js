@@ -9,10 +9,12 @@ import { buildWorld, wireFlags } from './world.js';
 import { Effects } from './effects.js';
 import { initAudio, setVolume, setEnabled, sfx } from './audio.js';
 import { UI } from './ui.js';
+import * as Tex from './textures.js';
 import { HEROES } from './heroes.js';
 import { Save, LEVELS, starsFor, quickReward } from './campaign.js';
 
-const QUAL = { low: { dpr: 1, shadow: 0, parts: 90 }, mid: { dpr: 1.25, shadow: 1024, parts: 200 }, high: { dpr: 2, shadow: 2048, parts: 380 } };
+const QUAL = { low: { dpr: 1, shadow: 0, parts: 90, tex: 1 }, mid: { dpr: 1.25, shadow: 1024, parts: 200, tex: 2 }, high: { dpr: 2, shadow: 2048, parts: 380, tex: 3 } };
+let texReady = false;
 const $ = (id) => document.getElementById(id);
 const weak = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
 
@@ -25,12 +27,14 @@ const fps = { n: 0, t: 0 };
 function setQuality(q) {
   qual = q; const Q = QUAL[q];
   if (renderer) { applyRes(); renderer.shadowMap.enabled = Q.shadow > 0; if (W) W.setShadows(Q.shadow); if (fx) fx.setCap(Q.parts); for (const v of views.values()) v.root.traverse(o => { if (o.isMesh) o.castShadow = Q.shadow > 0; }); }
+  if (texReady) Tex.setLevel(Q.tex).catch(e => console.warn('[texturas]', e && e.message || e));
 }
 function applyRes() { const Q = QUAL[qual]; renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q.dpr) * res); renderer.setSize(innerWidth, innerHeight, false); }
 function perfTick(raw) {
   perfAcc += raw; perfN++; if (perfN < 45) return; const avg = perfAcc / perfN; perfAcc = 0; perfN = 0;
   if (perfCool > 0) { perfCool--; return; }
   if (avg > 1 / 40 && res > 0.55) { res = Math.max(0.55, res - 0.15); applyRes(); perfCool = 2; }
+  else if (avg > 1 / 32 && res <= 0.6 && qual !== 'low') { setQuality(qual === 'high' ? 'mid' : 'low'); perfCool = 4; }   // último recurso: menos sombras/efectos/texturas
   else if (avg < 1 / 56 && res < 1) { res = Math.min(1, res + 0.1); applyRes(); perfCool = 3; }
 }
 
@@ -204,6 +208,8 @@ function loop(now) {
     init(); scene.background = new THREE.Color(0x14110f);
     const failed = await loadModels((f) => ui.progress(f, 'Cargando ejércitos… ' + Math.round(f * 100) + '%'));
     if (failed.length) console.warn('Modelos sin cargar (se usan siluetas):', failed.join(', '));
+    ui.progress(0.97, 'Cargando texturas…');
+    try { await Tex.init(renderer); texReady = true; await Tex.setLevel(QUAL[qual].tex); } catch (e) { console.warn('[texturas]', e && e.message || e); }
     ui.progress(1); setTimeout(() => ui.show('menu'), 250);
     if (failed.length) setTimeout(() => ui.toast('Faltan ' + failed.length + ' modelos .glb'), 900);
   } catch (e) { document.getElementById('load-txt').textContent = 'Error: ' + (e && e.message || e); console.error(e); }
