@@ -129,3 +129,5 @@ select,input[type=range]{background:#2a2119;color:var(--txt);border:2px solid va
 .btn.gold small{color:#4a3410;opacity:.9}.btn.gem small{color:#06323f;opacity:.9}
 .screen.two{overflow:hidden}.screen.two .col,.screen.two .detail{max-height:100%}
 @media (max-height:430px){.detail{gap:5px;padding:8px}.detail p{font-size:11px}.acts .btn{padding:7px 10px;font-size:12px}.acts .btn small{font-size:9px;margin-top:0}.detail .dh .ic{width:42px;height:42px;flex-basis:42px;font-size:20px}.stat.big{font-size:11px}.rankcard{padding:8px 14px}}
+/* escudo del Bastón */
+.hb i.t u,.hb.r i.t u{background:#6a7a9a}.hb i.t.on u,.hb.r i.t.on u{background:linear-gradient(90deg,#7fe0ff,#3a8fff);box-shadow:0 0 8px #7fe0ff}
