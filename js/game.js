@@ -26,6 +26,7 @@ export class Game {
     this.eco = [new Economy({ passiveDmg: army0.dmg * (1 + 0.03 * (pm.dmg || 0)), gold: START_GOLD + 25 * (pm.gold || 0) }), new Economy({ passiveDmg: army1.dmg * (aiMods.dmgMul ?? 1) })];
     this.eco[0].permDef = 1 - 0.03 * (pm.def || 0); this.cdMul = 1 - 0.04 * (pm.cd || 0);
     this.abyss = !!opts.abyss; this.floor = 1;
+    this.unitMul = opts.unitMul || {}; this.heroMod = opts.heroMod || {};   // mejoras del perfil (solo el jugador): por tropa {hp, dmg} y del héroe {power, r, cd, dur}
     const bhp = 6000;
     this.bases = [
       { isBase: true, team: 0, x: -half, z: 0, hp: bhp * army0.baseHp * (1 + 0.06 * (pm.hp || 0)), maxHp: bhp * army0.baseHp * (1 + 0.06 * (pm.hp || 0)), dead: false, r: BASE_HALF },
@@ -73,8 +74,8 @@ export class Game {
     if (this.liveCount(team) >= ARMY_CAP) return null;
     const d = UNITS[id], base = this.bases[team], dir = team === 0 ? 1 : -1, zh = this.map.zHalf - 0.6;
     const lane = (this.rand() * 2 - 1) * zh;
-    const hpMul = team === 1 ? this.aiHpMul : 1;
-    const u = { uid: nextUid++, id, def: d, team, dir, hp: d.hp * hpMul, maxHp: d.hp * hpMul, x: base.x + dir * (BASE_HALF + 1.2 + this.rand() * 1.5), z: lane, lane, r: 0.42 * d.scale,
+    const hpMul = team === 1 ? this.aiHpMul : 1, um = team === 0 ? this.unitMul[id] : null;
+    const u = { uid: nextUid++, id, def: d, team, dir, hp: d.hp * hpMul * (um ? um.hp : 1), maxHp: d.hp * hpMul * (um ? um.hp : 1), dmgMul: um ? um.dmg : 1, x: base.x + dir * (BASE_HALF + 1.2 + this.rand() * 1.5), z: lane, lane, r: 0.42 * d.scale,
                 state: 'walk', target: null, cd: 0.3 + this.rand() * 0.4, windup: 0, winding: false, animLeft: 0, retarget: this.rand() * 0.4, deadT: 0, hits: 0, moving: false, hurtT: 0 };
     this.units.push(u); this.eco[team].unitInc += d.inc || 0; this.stats[team].spawned++; this.emit({ t: 'spawn', u }); return u;
   }
@@ -150,7 +151,7 @@ export class Game {
   useHero(team) {
     const id = this.hero[team]; if (!id) return { ok: false, reason: 'sin héroe' }; if (this.over) return { ok: false, reason: 'fin' };
     if (this.heroCd[team] > 0) return { ok: false, reason: 'enfriamiento' };
-    const H = HEROES[id], eco = this.eco[team], foes = this.alive[1 - team];
+    const H0 = HEROES[id], M = team === 0 ? this.heroMod : {}, H = { ...H0, r: H0.r * (M.r || 1), power: H0.kind === 'buff' ? H0.power : Math.min(H0.kind === 'heal' ? 0.9 : 1e9, H0.power * (M.power || 1)), dur: (H0.dur || 0) + (M.dur || 0) }, eco = this.eco[team], foes = this.alive[1 - team];
     if (H.kind === 'rain' || H.kind === 'fire') {
       const c = this.densest(foes, H.r); if (!c) return { ok: false, reason: 'sin objetivo' };
       const spots = H.kind === 'rain' ? [c.x] : [c.x, c.x - 5, c.x + 5];
@@ -167,7 +168,7 @@ export class Game {
       this.emit({ t: 'skill', team, id, kind: 'heal', x: f, r: H.r });
       for (const u of this.alive[team]) if (Math.abs(u.x - f) <= H.r && u.hp < u.maxHp) { const b = u.hp; u.hp = Math.min(u.maxHp, u.hp + u.maxHp * H.power); this.emit({ t: 'heal', u, amt: u.hp - b }); }
     }
-    this.heroCd[team] = H.cd * (team === 0 ? this.cdMul : 1); return { ok: true };
+    this.heroCd[team] = H.cd * (team === 0 ? this.cdMul * (M.cd || 1) : 1); return { ok: true };
   }
   /** El sacerdote cura al aliado más herido a su alcance; si no hay heridos, acompaña a la línea aliada desde atrás. */
   updateHealer(u, dt) {
@@ -205,7 +206,7 @@ export class Game {
     if (!inRange(u, t) && Math.hypot(t.x - u.x, (t.z || 0) - u.z) > d.range * 1.5 + (t.r || 0)) return;     // el objetivo escapó: el golpe falla
     let mult = 1, heavy = false; if (d.rage && u.hp < u.maxHp * 0.5) mult = 1.4; if (u.buffT > 0) mult *= BUFF.dmg;
     if (d.heavyHit) { u.hits++; if (u.hits % d.heavyHit === 0) { mult = 1.6; heavy = true; } }
-    if (t.isBase) { this.hitBase(t, d.dmg * eco.attackBonus * d.siege * mult, u); }
+    if (t.isBase) { this.hitBase(t, d.dmg * (u.dmgMul || 1) * eco.attackBonus * d.siege * mult, u); }
     else this.hitUnit(u, t, computeDamage(u, t.def, eco, teco, mult), heavy);
     if (d.splash) {
       const cx = t.isBase ? u.x + u.dir * d.range : t.x, cz = t.isBase ? u.z : t.z;
@@ -238,9 +239,9 @@ export class Game {
       if (p.kind === 'fire') {
         this.emit({ t: 'explode', x: p.tx, z: p.tz, r: p.splash, kind: 'fire' });
         for (const e of this.units) if (e.team !== p.team && e.state !== 'dead') { const dd = Math.hypot(e.x - p.tx, e.z - p.tz); if (dd < p.splash + e.r) this.hitUnit(src, e, computeDamage(src, e.def, eco, teco, (1 - 0.5 * Math.min(1, dd / p.splash)) * (p.mult ?? 1), true), false, p.team); }
-        const b = this.objective(1 - p.team); if (!b.dead && Math.abs(b.x - p.tx) < (b.r ?? BASE_HALF) + p.splash) this.hitBase(b, p.def.dmg * eco.attackBonus * p.def.siege, { team: p.team, z: p.tz });
+        const b = this.objective(1 - p.team); if (!b.dead && Math.abs(b.x - p.tx) < (b.r ?? BASE_HALF) + p.splash) this.hitBase(b, p.def.dmg * ((src && src.dmgMul) || 1) * eco.attackBonus * p.def.siege, { team: p.team, z: p.tz });
       } else if (t) {
-        if (t.isBase) { if (!t.dead) this.hitBase(t, p.def.dmg * eco.attackBonus * p.def.siege, { team: p.team, z: p.tz }); }
+        if (t.isBase) { if (!t.dead) this.hitBase(t, p.def.dmg * ((src && src.dmgMul) || 1) * eco.attackBonus * p.def.siege, { team: p.team, z: p.tz }); }
         else if (t.state !== 'dead') this.hitUnit(src, t, computeDamage(src, t.def, eco, teco, p.mult ?? 1, true), false, p.team);
       }
       this.emit({ t: 'projEnd', p });

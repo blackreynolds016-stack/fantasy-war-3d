@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Game } from './game.js';
 import { UNITS } from './units.js';
-import { MAPS, ARMIES } from './maps.js';
+import { MAPS, MAP_ORDER, ARMIES } from './maps.js';
 import { DIFFICULTY } from './ai.js';
 import { loadModels, setTeamColors, UnitView } from './animations.js';
 import { buildWorld, wireFlags } from './world.js';
@@ -11,14 +11,14 @@ import { initAudio, setVolume, setEnabled, sfx } from './audio.js';
 import { UI } from './ui.js';
 import * as Tex from './textures.js';
 import { HEROES } from './heroes.js';
-import { Save, LEVELS, starsFor, quickReward } from './campaign.js';
+import { Profile } from './profile.js';
 
 const QUAL = { low: { dpr: 1, shadow: 0, parts: 90, tex: 1 }, mid: { dpr: 1.25, shadow: 1024, parts: 200, tex: 2 }, high: { dpr: 2, shadow: 2048, parts: 380, tex: 3 } };
 let texReady = false;
 const $ = (id) => document.getElementById(id);
 const weak = (navigator.hardwareConcurrency || 4) <= 4 || (navigator.deviceMemory || 4) <= 3;
 
-let renderer, scene, camera, game, W, fx, ui, views = new Map(), selCfg = null, report = null; const prog = new Save();
+let renderer, scene, camera, game, W, fx, ui, views = new Map(), selCfg = null, report = null; const prog = new Profile();
 let qual = 'mid', res = 1, perfAcc = 0, perfN = 0, perfCool = 0, running = false, paused = false, endT = 0, last = 0;
 const cam = { x: 0, dist: 17, distT: 17, auto: true, all: false };
 const D_MIN = 10, D_MAX = 66;
@@ -46,11 +46,11 @@ function init() {
   addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyRes(); });
   bindCamera();
   ui = new UI({
-    onNext: () => { if (selCfg && selCfg.mode === 'campaign' && selCfg.level < LEVELS.length) startBattle({ ...selCfg, level: selCfg.level + 1 }); },
     onClick: () => { initAudio(); sfx('click'); },
     onPlay: (c) => { initAudio(); startBattle(c); },
+    onBuy: () => sfx('upgrade'),
     onPause: () => pause(true), onResume: () => pause(false),
-    onRestart: () => startBattle(selCfg), onMenu: () => toMenu(),
+    onRestart: () => startBattle(selCfg.mode === 'ranked' ? { mode: 'ranked' } : selCfg), onMenu: () => leave(),
     onRecruit: (id) => { if (!game || paused) return; const r = game.recruit(0, id); if (!r.ok) { ui.denied(r.reason); sfx('deny'); } else sfx('click'); },
     onUpgrade: (k) => { if (!game || paused) return; if (!game.upgrade(0, k)) { ui.toast('No disponible'); sfx('deny'); } },
     onSpeed: () => { if (!game) return; game.speed = game.speed === 1 ? 2 : 1; $('h-speed').textContent = 'x' + game.speed; },
@@ -102,16 +102,17 @@ function clearBattle() {
   if (fx) { fx.clear(); } if (W) { W.dispose(); W = null; }
 }
 function startBattle(c) {
-  selCfg = c; report = null; const mode = c.mode || 'quick', lv = mode === 'campaign' ? LEVELS[c.level - 1] : null;
-  const mapId = lv ? lv.map : c.map, diff = mode === 'abyss' ? 'normal' : (lv ? lv.diff : c.diff);
-  const heroId = prog.isHeroOpen(c.hero) ? c.hero : 'valeria';
-  clearBattle(); const map = MAPS[mapId], army0 = c.army ?? 0;
+  selCfg = c; report = null; const mode = c.mode === 'ranked' ? 'ranked' : 'training';
+  const m = mode === 'ranked' ? prog.match() : { diff: c.diff || 'normal', mul: 1 };
+  const mapId = mode === 'ranked' ? MAP_ORDER[(Math.random() * MAP_ORDER.length) | 0] : (MAPS[c.map] ? c.map : 'valle'), diff = m.diff, heroId = prog.d.hero;
+  ui.setRanked(mode === 'ranked');
+  clearBattle(); const map = MAPS[mapId], army0 = mode === 'ranked' ? 0 : (c.army ?? 0);
   const armies = [ARMIES[army0], ARMIES[1 - army0]];
   setTeamColors([armies[0].color, armies[1].color]);
   fxQ.length = 0;
   game = new Game({ map: { length: map.length, zHalf: map.zHalf }, difficulty: diff, army: army0, seed: (Math.random() * 1e9) | 0,
-    ai: lv ? { incomeMul: lv.mul, baseHpMul: lv.baseHpMul } : (mode === 'abyss' ? { incomeMul: 0.95 } : {}), hero: [heroId, lv ? lv.aiHero : undefined],
-    unlocked: prog.unlockedUnits(), perm: prog.perm(), abyss: mode === 'abyss' });
+    ai: { incomeMul: m.mul }, hero: [heroId, undefined],
+    unlocked: prog.unlockedUnits(), unitMul: prog.unitMuls(), heroMod: prog.heroMod(heroId), perm: prog.perm() });
   W = buildWorld(scene, map, armies, qual); if (!W.flags.length) wireFlags(W); W.setShadows(QUAL[qual].shadow);
   if (!fx) fx = new Effects(scene, QUAL[qual].parts); fx.setCap(QUAL[qual].parts); fx.clear();
   cam.x = game.bases[0].x + 14; cam.auto = true; cam.all = false; cam.dist = cam.distT = 17; endT = 0; paused = false; res = 1; applyRes();
@@ -165,14 +166,13 @@ function handle(ev) {
 }
 /** Reparte las recompensas una sola vez, justo al terminar la batalla. */
 function makeReport() {
-  const mode = selCfg.mode || 'quick', win = game.over.winner === 0;
-  if (mode === 'campaign') {
-    const lv = LEVELS[selCfg.level - 1];
-    if (win) return { ...prog.completeLevel(lv.n, starsFor(lv, game)), mode, next: lv.n < LEVELS.length };
-    return { mode };
-  }
-  if (mode === 'abyss') return { ...prog.abyssResult(game.floor), mode };
-  return { glory: prog.addGlory(quickReward(selCfg.diff, win)), mode };
+  const mode = selCfg.mode === 'ranked' ? 'ranked' : 'training', win = game.over.winner === 0;
+  return mode === 'ranked' ? { ...prog.rankedResult(win), mode } : { ...prog.trainingResult(win), mode };
+}
+/** Salir al menú. En clasificatoria, abandonar una partida en curso cuenta como derrota (una sola vez). */
+function leave() {
+  if (game && !game.over && selCfg && selCfg.mode === 'ranked') { prog.rankedResult(false); ui.toast('Te rendiste: derrota'); }
+  toMenu();
 }
 function castleAnim(dt) {
   if (!W) return;

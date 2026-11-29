@@ -7,7 +7,7 @@ export const BASE_HALF = 3.6;   // semiancho de una base (para medir la distanci
 /** Daño final de `att` (unidad) contra una defensa con tipo `tdef`. */
 export function computeDamage(att, tdef, attEco, tgtEco, mult = 1, ranged = false) {
   const d = att.def;
-  let v = d.dmg * typeMult(d.dtype, tdef.armor) * attEco.attackBonus * mult * defenseFactor(tdef.def) * tgtEco.defenseFactor;
+  let v = d.dmg * (att.dmgMul || 1) * typeMult(d.dtype, tdef.armor) * attEco.attackBonus * mult * defenseFactor(tdef.def) * tgtEco.defenseFactor;
   if (ranged && tdef.shielded) v *= 0.65;
   return Math.max(1, v);
 }

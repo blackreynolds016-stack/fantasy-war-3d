@@ -1,114 +1,139 @@
-/* ui.js — menús, HUD y botones de reclutamiento. No toca Three.js: solo DOM y el estado de `game`. */
+/* ui.js — menús estilo móvil (inicio, clasificatoria, entrenamiento, tropas, héroes, tienda), HUD y botones de reclutamiento. No toca Three.js. */
 import { UNITS, ORDER, ARMY_CAP, DAMAGE_MULT, counters } from './units.js';
 import { UPGRADES } from './economy.js';
 import { MAPS, MAP_ORDER, ARMIES } from './maps.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
-import { LEVELS, FORGE, UNIT_UNLOCK, HERO_UNLOCK } from './campaign.js';
+import { SLOTS, MAX_UNIT_LV, MAX_HERO_LV, MAX_STAR, UNIT_PRICE, HERO_PRICE, STAR_COST, HERO_STAR_TXT, unitMulFor, rankOf, TIERS, TIER_COL, TIER_ICON } from './profile.js';
 
 const $ = (id) => document.getElementById(id);
 const DIFFS = [['facil', 'Fácil', 'Enemigo lento y torpe'], ['normal', 'Normal', 'Pelea pareja'], ['dificil', 'Difícil', 'Enemigo rápido y listo']];
+const DIFF_NAME = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' };
 const ARM = { ligera: 'LIG', pesada: 'PES', grande: 'GRA' }, DT = { filo: 'filo', perforante: 'perforante', contundente: 'contundente', magico: 'mágico' };
-const REASON = { limite: 'Ejército completo (9)', monedas: 'Faltan monedas', poblacion: 'Población llena', cola: 'Cola llena (máx. 4)', bloqueada: 'Se desbloquea en la campaña', fin: '' };
+const REASON = { limite: 'Ejército completo (9)', monedas: 'Faltan monedas', poblacion: 'Población llena', cola: 'Cola llena (máx. 4)', bloqueada: 'No está en tu mazo', fin: '' };
 const fmtTime = (s) => String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const APP = ['menu', 'troops', 'heroes', 'shop'];       // pantallas con barra superior e inferior fijas
+const NAV = { menu: 'menu', play: 'menu', setup: 'menu', troops: 'troops', heroes: 'heroes', shop: 'shop' };
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const rarity = (d) => 'r' + Math.min(4, d.tier || 1);
 
 export class UI {
   constructor(h, prog) {
-    this.h = h; this.prog = prog; this.mode = 'quick'; this.game = null; this.acc = 0; this.btns = {}; this.ups = {}; this.toastT = 0; this.miniT = 0; this.longFlag = false;
+    this.h = h; this.prog = prog; this.game = null; this.acc = 0; this.btns = {}; this.ups = {}; this.toastT = 0; this.miniT = 0; this.longFlag = false;
+    this.deck = []; this.cur = 'loading'; this.selU = prog.d.loadout[0]; this.selH = prog.d.hero; this.ranked = false;
     let sel = {}; try { sel = JSON.parse(localStorage.getItem('fw-sel') || '{}'); } catch (e) {}
-    this.sel = { diff: 'normal', army: 0, map: 'valle', hero: 'valeria', ...sel }; if (!HEROES[this.sel.hero]) this.sel.hero = 'valeria';
+    this.sel = { diff: 'normal', army: 0, map: 'valle', ...sel }; delete this.sel.hero;
     let set = {}; try { set = JSON.parse(localStorage.getItem('fw-set') || '{}'); } catch (e) {}
     this.set = { quality: 'auto', sound: 1, vol: 70, fps: 0, ...set };
-    this.buildSetup(); this.buildCards(); this.buildBar(); this.buildUpgrades(); this.bind();
+    this.buildSetup(); this.buildUpgrades(); this.bind();
   }
   save() { try { localStorage.setItem('fw-sel', JSON.stringify(this.sel)); localStorage.setItem('fw-set', JSON.stringify(this.set)); } catch (e) {} }
-  show(id) { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); }
+  show(id) {
+    this.cur = id; for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id);
+    const app = !!NAV[id]; $('appbar').classList.toggle('hidden', !app); $('navbar').classList.toggle('hidden', !APP.includes(id));
+    for (const b of document.querySelectorAll('#navbar button')) b.classList.toggle('on', b.dataset.go === NAV[id]);
+    if (app) this.refresh();
+  }
   hud(on) { $('hud').classList.toggle('hidden', !on); }
   progress(f, txt) { $('load-bar').style.width = Math.round(f * 100) + '%'; if (txt) $('load-txt').textContent = txt; }
-
+  /** Refresca la barra superior (rango, oro, diamantes) y el botón de cofre. */
+  refresh() {
+    const p = this.prog, r = p.rank; $('ab-icon').textContent = r.icon; $('ab-icon').style.setProperty('--c', r.col); $('ab-name').textContent = p.d.name; $('ab-rank').textContent = r.label;
+    $('ab-bar').style.width = (r.need ? 100 * r.into / r.need : 100) + '%'; $('ab-bar').style.background = r.col; $('ab-gold').textContent = p.gold.toLocaleString('es'); $('ab-gems').textContent = p.gems.toLocaleString('es');
+    $('m-play-sub').textContent = 'Clasificatoria · ' + r.label; $('m-daily').classList.toggle('ready', p.dailyReady()); $('m-daily').textContent = p.dailyReady() ? '🎁 COFRE DIARIO · ¡LISTO!' : '🎁 Cofre diario en ' + Math.ceil(p.dailyLeft() / 3600000) + ' h';
+  }
   opts(box, list, key) {
     box.innerHTML = '';
-    for (const [v, name, sub, locked] of list) {
-      const b = document.createElement('button'); b.className = 'opt' + (this.sel[key] === v ? ' on' : '') + (locked ? ' lock' : ''); b.innerHTML = (locked ? '🔒 ' : '') + name + (sub ? '<small>' + sub + '</small>' : '');
-      b.onclick = () => { if (locked) { this.toast(sub); return; } this.sel[key] = v; this.save(); for (const o of box.children) o.classList.remove('on'); b.classList.add('on'); this.h.onClick && this.h.onClick(); };
+    for (const [v, name, sub] of list) {
+      const b = el('button', 'opt' + (this.sel[key] === v ? ' on' : ''), name + (sub ? '<small>' + sub + '</small>' : ''));
+      b.onclick = () => { this.sel[key] = v; this.save(); for (const o of box.children) o.classList.remove('on'); b.classList.add('on'); this.h.onClick && this.h.onClick(); };
       box.appendChild(b);
     }
   }
   buildSetup() {
-    this.opts($('s-diff'), DIFFS, 'diff');
-    this.opts($('s-army'), ARMIES.map(a => [a.id, a.name, a.perk]), 'army');
-    this.heroOpts($('s-hero'));
-    this.opts($('s-map'), MAP_ORDER.map(m => [m, MAPS[m].name, '']), 'map');
+    this.opts($('s-diff'), DIFFS, 'diff'); this.opts($('s-army'), ARMIES.map(a => [a.id, a.name, a.perk]), 'army'); this.opts($('s-map'), MAP_ORDER.map(m => [m, MAPS[m].name, '']), 'map');
   }
-  /** Héroes: los bloqueados se ven pero no se pueden elegir. */
-  heroOpts(box) {
-    if (!this.prog.isHeroOpen(this.sel.hero)) this.sel.hero = 'valeria';
-    this.opts(box, HERO_ORDER.map(h => { const lk = !this.prog.isHeroOpen(h); return [h, HEROES[h].name, lk ? 'Gana el nivel ' + HERO_UNLOCK[h] : HEROES[h].skill, lk]; }), 'hero');
+  icon(id, lv) { const d = UNITS[id]; return `<div class="ic ${rarity(d)}" style="background:${d.color}">${d.name[0]}${lv ? '<em>' + lv + '</em>' : ''}</div>`; }
+
+  // ---------------------------------------------------------------- JUGAR (clasificatoria)
+  openPlay() {
+    const p = this.prog, r = p.rank, m = p.match();
+    $('pl-icon').textContent = r.icon; $('pl-icon').style.setProperty('--c', r.col); $('pl-rank').textContent = r.label; $('pl-rank').style.color = r.col;
+    $('pl-bar').style.width = (r.need ? 100 * r.into / r.need : 100) + '%'; $('pl-bar').style.background = r.col; $('pl-pts').textContent = r.need ? r.into + ' / ' + r.need + ' pts' : r.into + ' pts de Leyenda';
+    $('pl-wl').textContent = p.d.wins + ' V · ' + p.d.losses + ' D'; $('pl-streak').textContent = 'Racha ' + p.d.streak;
+    $('pl-rival').textContent = DIFF_NAME[m.diff]; $('pl-win').textContent = '+' + p.winDelta(); $('pl-lose').textContent = p.lossDelta();
+    this.deckRow($('pl-deck'), false); this.show('play');
   }
-  openModes() {
-    $('md-info').textContent = 'Gloria: ' + this.prog.glory + '  ·  Estrellas: ' + this.prog.totalStars() + '/' + LEVELS.length * 3;
-    $('md-abyss').textContent = 'ABISMO' + (this.prog.abyssBest() ? ' · récord piso ' + this.prog.abyssBest() : '');
-    this.show('modes');
-  }
-  openSetup(mode) {
-    this.mode = mode; $('s-title').textContent = mode === 'abyss' ? 'ABISMO: ¿hasta qué piso llegas?' : 'BATALLA RÁPIDA';
-    $('s-diff-g').classList.toggle('hidden', mode === 'abyss'); this.heroOpts($('s-hero')); this.show('setup');
-  }
-  openCampaign() {
-    const box = $('c-levels'); box.innerHTML = ''; $('c-info').textContent = 'Estrellas: ' + this.prog.totalStars() + '/' + LEVELS.length * 3 + '  ·  Gloria: ' + this.prog.glory;
-    for (const lv of LEVELS) {
-      const open = this.prog.levelOpen(lv.n), st = this.prog.stars(lv.n), b = document.createElement('button'); b.className = 'lvl' + (open ? '' : ' lock') + (st ? ' done' : '');
-      b.innerHTML = `<span class="n">${lv.n}</span><b>${lv.name}</b><small>${MAPS[lv.map].name} · ${DIFFS.find(d => d[0] === lv.diff)[1]}</small><span class="s">${open ? '★'.repeat(st) + '☆'.repeat(3 - st) : '🔒'}</span>`;
-      b.onclick = () => { this.h.onClick && this.h.onClick(); if (!open) { this.toast('Gana el nivel ' + (lv.n - 1)); return; } this.openBrief(lv.n); };
-      box.appendChild(b);
+  /** Fila de 9 casillas del mazo. `edit`: al tocar una tropa se selecciona. */
+  deckRow(box, edit) {
+    box.innerHTML = ''; const L = this.prog.d.loadout;
+    for (let i = 0; i < SLOTS; i++) {
+      const id = L[i], s = el('button', 'slot' + (id ? '' : ' empty'), id ? this.icon(id, this.prog.ulv(id)) + '<span>' + UNITS[id].name + '</span>' : '<div class="plus">＋</div><span>vacío</span>');
+      if (id && edit) { if (id === this.selU) s.classList.add('on'); s.onclick = () => { this.selU = id; this.h.onClick && this.h.onClick(); this.openTroops(); }; }
+      else if (!id && edit) s.onclick = () => this.toast('Toca una tropa de abajo y pulsa EQUIPAR');
+      box.appendChild(s);
     }
-    this.show('campaign');
   }
-  openBrief(n) {
-    const lv = LEVELS[n - 1]; this.briefN = n; $('b-title').textContent = 'NIVEL ' + n + ': ' + lv.name.toUpperCase(); $('b-desc').textContent = lv.desc;
-    const unl = Object.keys(UNIT_UNLOCK).filter(u => UNIT_UNLOCK[u] === n).map(u => UNITS[u].name), hu = Object.keys(HERO_UNLOCK).filter(h => HERO_UNLOCK[h] === n).map(h => HEROES[h].name);
-    const first = !this.prog.cleared(n);
-    $('b-info').innerHTML = `<div><b>${MAPS[lv.map].name}</b>Mapa</div><div><b>${DIFFS.find(d => d[0] === lv.diff)[1]}</b>Dificultad</div><div><b>${lv.aiHero === false ? 'Ninguno' : lv.aiHero ? HEROES[lv.aiHero].name : 'Al azar'}</b>Héroe enemigo</div><div><b>${first ? 30 + 12 * n : 10 + 3 * n}</b>Gloria</div>`
-      + (first && (unl.length || hu.length) ? `<div><b>${[...unl, ...hu].join(', ')}</b>Desbloqueas</div>` : '');
-    this.heroOpts($('b-hero')); this.opts($('b-army'), ARMIES.map(a => [a.id, a.name, a.perk]), 'army'); this.show('brief');
-  }
-  openForge() {
-    $('f-glory').textContent = this.prog.glory; const box = $('f-list'); box.innerHTML = '';
-    for (const k of Object.keys(FORGE)) {
-      const f = FORGE[k], lv = this.prog.perm()[k], c = this.prog.forgeCost(k), r = document.createElement('div'); r.className = 'frow';
-      r.innerHTML = `<div><b>${f.name}</b><small>${f.desc}</small><div class="pips">${'■'.repeat(lv)}${'□'.repeat(f.max - lv)}</div></div><button>${c == null ? 'MÁX' : c}</button>`;
-      const bt = r.querySelector('button'); bt.disabled = c == null || this.prog.glory < c;
-      bt.onclick = () => { if (this.prog.buy(k)) { this.h.onClick && this.h.onClick(); this.openForge(); } };
-      box.appendChild(r);
-    }
-    this.show('forge');
-  }
-  buildCards() {
-    const box = $('u-cards'); box.innerHTML = '';
+  // ---------------------------------------------------------------- TROPAS
+  openTroops() {
+    const p = this.prog; if (!UNITS[this.selU]) this.selU = ORDER[0];
+    $('t-count').textContent = p.d.loadout.length + '/' + SLOTS; this.deckRow($('t-deck'), true);
+    const box = $('t-roster'); box.innerHTML = '';
     for (const id of ORDER) {
-      const d = UNITS[id], c = document.createElement('div'); c.className = 'card';
-      c.innerHTML = `<div class="ic" style="background:${d.color}">${d.name[0]}</div><div><b>${d.name}</b><small>${d.role}</small><p>${d.desc}</p>
-        <div class="stat"><span>Vida <b>${d.hp}</b></span><span>Daño <b>${d.dmg}</b></span><span>Defensa <b>${d.def}</b></span><span>Veloc. <b>${d.speed}</b></span><span>Alcance <b>${d.range}</b></span><span>Precio <b>${d.cost}</b></span><span>Pob. <b>${d.pop}</b></span></div></div>`;
-      box.appendChild(c);
+      const d = UNITS[id], own = p.isUnitOpen(id), c = el('button', 'rc2 ' + rarity(d) + (id === this.selU ? ' on' : '') + (own ? '' : ' lock'),
+        this.icon(id, own ? p.ulv(id) : 0) + `<b>${d.name}</b><small>${own ? (p.inDeck(id) ? 'EN MAZO' : 'Nv ' + p.ulv(id)) : '🔒 ' + UNIT_PRICE[id] + ' oro'}</small>`);
+      c.onclick = () => { this.selU = id; this.h.onClick && this.h.onClick(); this.openTroops(); }; box.appendChild(c);
     }
-    for (const id of HERO_ORDER) {
-      const h = HEROES[id], c = document.createElement('div'); c.className = 'card hero2';
-      c.innerHTML = `<div class="ic" style="background:${h.color}">${h.name[0]}</div><div><b>${h.name} <small>${h.title}</small></b><small>Héroe · recarga ${h.cd} s</small><p><b style="display:inline;color:#fff">${h.skill}.</b> ${h.desc}</p></div>`;
-      box.appendChild(c);
-    }
+    this.unitDetail(); this.show('troops');
   }
-  buildBar() {
-    const bar = $('bar'); bar.innerHTML = '';
-    ORDER.forEach((id, i) => {
-      const d = UNITS[id], b = document.createElement('button'); b.className = 'rbtn';
-      b.innerHTML = `<span class="k">${'1234567890-='[i]}</span><span class="q" style="display:none"></span><div class="ic" style="background:${d.color}">${d.name[0]}</div><span class="nm">${d.name}</span><span class="cs">${d.cost}</span><span class="tp">${ARM[d.armor]}</span><span class="pg"></span>`;
-      let tm = 0;
-      b.onpointerdown = (e) => { this.longFlag = false; clearTimeout(tm); tm = setTimeout(() => { this.longFlag = true; this.info(id); }, e.pointerType === 'mouse' ? 99999 : 380); };
-      const end = () => { clearTimeout(tm); this.info(null); };
-      b.onpointerup = end; b.onpointerleave = end; b.onpointercancel = end;
-      b.onmouseenter = () => this.info(id); b.onmouseleave = () => this.info(null);
-      b.onclick = () => { if (this.longFlag) { this.longFlag = false; return; } this.h.onRecruit(id); };
-      bar.appendChild(b); this.btns[id] = { b, q: b.querySelector('.q'), cs: b.querySelector('.cs') };
-    });
+  unitDetail() {
+    const p = this.prog, id = this.selU, d = UNITS[id], own = p.isUnitOpen(id), lv = p.ulv(id), m = p.unitMul(id), nx = unitMulFor(lv + 1), box = $('t-detail');
+    const row = (n, v, bonus) => `<span>${n} <b>${v}${bonus ? ' <i>+' + bonus + '%</i>' : ''}</b></span>`;
+    const hpB = Math.round((m.hp - 1) * 100), dmB = Math.round((m.dmg - 1) * 100);
+    box.innerHTML = `<div class="dh">${this.icon(id, own ? lv : 0)}<div><b>${d.name}</b><small>${d.role} · ${ARM[d.armor]} · ${DT[d.dtype]}</small></div></div><p>${d.desc}</p>
+      <div class="stat big">${row('Vida', Math.round(d.hp * m.hp), hpB)}${row('Daño', (d.dmg * m.dmg).toFixed(1), dmB)}${row('Defensa', d.def)}${row('Veloc.', d.speed)}${row('Alcance', d.range)}${row('Precio', d.cost)}</div>`;
+    const acts = el('div', 'acts');
+    if (!own) { const b = el('button', 'btn gold', 'COMPRAR · ' + UNIT_PRICE[id] + ' 🪙'); b.disabled = p.gold < UNIT_PRICE[id]; b.onclick = () => { if (p.buyUnit(id)) { this.h.onBuy && this.h.onBuy(); this.toast(d.name + ' desbloqueado'); this.openTroops(); } }; acts.appendChild(b); }
+    else {
+      const c = p.unitUpCost(id), up = el('button', 'btn gold', c == null ? 'NIVEL MÁXIMO' : `MEJORAR Nv ${lv} → ${lv + 1} · ${c} 🪙<small>+${Math.round((nx.hp - m.hp) * 100)}% vida · +${Math.round((nx.dmg - m.dmg) * 100)}% daño</small>`);
+      up.disabled = c == null || p.gold < c; up.onclick = () => { if (p.upgradeUnit(id)) { this.h.onBuy && this.h.onBuy(); this.openTroops(); } }; acts.appendChild(up);
+      const inD = p.inDeck(id), eq = el('button', 'btn', inD ? 'QUITAR DEL MAZO' : 'EQUIPAR EN EL MAZO');
+      eq.onclick = () => { const ok = inD ? p.unequip(id) : p.equip(id); if (!ok) this.toast(inD ? 'El mazo necesita al menos 1 tropa' : 'Mazo lleno (9): quita una primero'); else this.h.onClick && this.h.onClick(); this.openTroops(); }; acts.appendChild(eq);
+    }
+    box.appendChild(acts);
+  }
+  // ---------------------------------------------------------------- HÉROES
+  openHeroes() {
+    const p = this.prog; if (!HEROES[this.selH]) this.selH = 'valeria'; const box = $('h-roster'); box.innerHTML = '';
+    for (const id of HERO_ORDER) {
+      const H = HEROES[id], own = p.isHeroOpen(id), c = el('button', 'rc2 hh2' + (id === this.selH ? ' on' : '') + (own ? '' : ' lock'),
+        `<div class="ic" style="background:${H.color}">${H.name[0]}${own ? '<em>' + p.hlv(id) + '</em>' : ''}</div><b>${H.name}</b><small>${own ? (p.d.hero === id ? 'EQUIPADO' : H.skill) : '🔒 ' + HERO_PRICE[id] + ' 💎'}</small>`);
+      c.onclick = () => { this.selH = id; this.h.onClick && this.h.onClick(); this.openHeroes(); }; box.appendChild(c);
+    }
+    this.heroDetail(); this.show('heroes');
+  }
+  heroDetail() {
+    const p = this.prog, id = this.selH, H = HEROES[id], own = p.isHeroOpen(id), lv = p.hlv(id), st = p.hstar(id), box = $('h-detail'), M = p.heroMod(id);
+    const stars = '★'.repeat(st) + '☆'.repeat(MAX_STAR - st);
+    box.innerHTML = `<div class="dh"><div class="ic big" style="background:${H.color}">${H.name[0]}</div><div><b>${H.name}</b><small>${H.title}</small><div class="stars">${stars}</div></div></div>
+      <p><b style="color:#fff">${H.skill}.</b> ${H.desc}</p>
+      <div class="stat big"><span>Nivel <b>${lv}/${MAX_HERO_LV}</b></span><span>Potencia <b>+${Math.round((M.power - 1) * 100)}%</b></span><span>Radio <b>${(H.r * M.r).toFixed(1)} m</b></span><span>Recarga <b>${(H.cd * M.cd).toFixed(0)} s</b></span>${H.kind === 'buff' ? `<span>Duración <b>${(H.dur + M.dur).toFixed(1)} s</b></span>` : ''}</div>`;
+    const acts = el('div', 'acts');
+    if (!own) { const b = el('button', 'btn gold', 'DESBLOQUEAR · ' + HERO_PRICE[id] + ' 💎'); b.disabled = p.gems < HERO_PRICE[id]; b.onclick = () => { if (p.buyHero(id)) { this.h.onBuy && this.h.onBuy(); this.toast(H.name + ' desbloqueado'); this.openHeroes(); } }; acts.appendChild(b); }
+    else {
+      const eq = el('button', 'btn', p.d.hero === id ? 'HÉROE EQUIPADO ✔' : 'EQUIPAR HÉROE'); eq.disabled = p.d.hero === id; eq.onclick = () => { p.equipHero(id); this.h.onClick && this.h.onClick(); this.openHeroes(); }; acts.appendChild(eq);
+      const c = p.heroUpCost(id), up = el('button', 'btn gold', c == null ? 'NIVEL MÁXIMO' : `MEJORAR Nv ${lv} → ${lv + 1} · ${c} 🪙<small>+5% de potencia</small>`); up.disabled = c == null || p.gold < c;
+      up.onclick = () => { if (p.upgradeHero(id)) { this.h.onBuy && this.h.onBuy(); this.openHeroes(); } }; acts.appendChild(up);
+      const sc = p.starCost(id), sb = el('button', 'btn gem', sc == null ? 'PODERES AL MÁXIMO ★' : `POTENCIAR ★${st + 1} · ${sc} 💎<small>${HERO_STAR_TXT[H.kind]}</small>`); sb.disabled = sc == null || p.gems < sc;
+      sb.onclick = () => { if (p.upgradeStar(id)) { this.h.onBuy && this.h.onBuy(); this.openHeroes(); } }; acts.appendChild(sb);
+    }
+    box.appendChild(acts);
+  }
+  // ---------------------------------------------------------------- TIENDA
+  openShop() {
+    const p = this.prog, d = $('sh-daily'); d.disabled = !p.dailyReady(); d.textContent = p.dailyReady() ? 'RECLAMAR' : 'En ' + Math.ceil(p.dailyLeft() / 3600000) + ' h'; $('sh-ex').disabled = p.gems < 5;
+    const box = $('sh-packs'); box.innerHTML = '';
+    for (const [n, name] of [[100, 'Puñado'], [550, 'Bolsa'], [1200, 'Cofre'], [2600, 'Tesoro']]) box.appendChild(el('div', 'pack', `<div class="pi">💎</div><b>${n}</b><small>${name}</small><button class="btn" disabled>PRÓXIMAMENTE</button>`));
+    this.show('shop');
   }
   buildUpgrades() {
     const box = $('upgrades'); box.innerHTML = '';
@@ -120,11 +145,13 @@ export class UI {
   }
   bind() {
     const go = (id, f) => { $(id).onclick = () => { this.h.onClick && this.h.onClick(); f(); }; };
-    go('m-play', () => this.openModes()); go('m-units', () => this.show('units')); go('m-settings', () => { this.from = 'menu'; this.show('settings'); });
-    go('md-back', () => this.show('menu')); go('md-quick', () => this.openSetup('quick')); go('md-abyss', () => this.openSetup('abyss')); go('md-camp', () => this.openCampaign()); go('md-forge', () => this.openForge());
-    go('c-back', () => this.openModes()); go('f-back', () => this.openModes()); go('b-back', () => this.openCampaign());
-    go('s-back', () => this.openModes()); go('s-go', () => this.h.onPlay({ ...this.sel, mode: this.mode })); go('b-go', () => this.h.onPlay({ mode: 'campaign', level: this.briefN, army: this.sel.army, hero: this.sel.hero }));
-    go('e-next', () => this.h.onNext()); go('u-back', () => this.show('menu'));
+    const home = () => this.show('menu');
+    go('m-play', () => this.openPlay()); go('m-train', () => this.show('setup')); go('m-daily', () => { const r = this.prog.claimDaily(); if (r) { this.toast('+' + r.gold + ' 🪙  +' + r.gems + ' 💎'); this.h.onBuy && this.h.onBuy(); this.refresh(); } else this.toast('El cofre estará listo en ' + Math.ceil(this.prog.dailyLeft() / 3600000) + ' h'); });
+    for (const b of document.querySelectorAll('#navbar button')) b.onclick = () => { this.h.onClick && this.h.onClick(); const t = b.dataset.go; if (t === 'menu') home(); else if (t === 'troops') this.openTroops(); else if (t === 'heroes') this.openHeroes(); else this.openShop(); };
+    go('ab-set', () => { this.from = 'menu'; this.show('settings'); }); go('ab-prof', () => this.toast(this.prog.rank.label + ' · ' + this.prog.d.rp + ' pts'));
+    go('pl-back', home); go('s-back', home); go('pl-go', () => this.h.onPlay({ mode: 'ranked' })); go('s-go', () => this.h.onPlay({ ...this.sel, mode: 'training' }));
+    go('sh-daily', () => { const r = this.prog.claimDaily(); if (r) { this.toast('+' + r.gold + ' 🪙  +' + r.gems + ' 💎'); this.h.onBuy && this.h.onBuy(); this.openShop(); } });
+    go('sh-ex', () => { if (this.prog.exchange()) { this.toast('+500 🪙'); this.h.onBuy && this.h.onBuy(); this.openShop(); } });
     go('o-back', () => { this.show(this.from === 'pause' ? 'pause' : 'menu'); });
     go('h-pause', () => this.h.onPause()); go('p-resume', () => this.h.onResume()); go('p-restart', () => this.h.onRestart());
     go('p-settings', () => { this.from = 'pause'; this.show('settings'); }); go('p-menu', () => this.h.onMenu());
@@ -138,9 +165,26 @@ export class UI {
     const ch = () => { this.set = { quality: q.value, sound: +s.value, vol: +v.value, fps: +f.value }; this.save(); this.h.onSettings(this.set); };
     q.onchange = s.onchange = v.oninput = f.onchange = ch;
     addEventListener('keydown', (e) => {
-      if (!this.game || e.repeat) return; const i = '1234567890-='.indexOf(e.key);
-      if (i >= 0) this.h.onRecruit(ORDER[i]); else if (e.key === 'q' || e.key === 'Q') this.h.onHero(); else if (e.key === 'Escape' || e.key === 'p') this.h.onPause();
+      if (!this.game || e.repeat) return; const i = '123456789'.indexOf(e.key);
+      if (i >= 0 && this.deck[i]) this.h.onRecruit(this.deck[i]); else if (e.key === 'q' || e.key === 'Q') this.h.onHero(); else if (e.key === 'Escape' || e.key === 'p') this.h.onPause();
     });
+  }
+  /** Barra de reclutamiento: 9 botones = el mazo del jugador. */
+  buildBar() {
+    const bar = $('bar'); bar.innerHTML = ''; this.btns = {}; this.deck = this.prog.d.loadout.slice();
+    for (let i = 0; i < SLOTS; i++) {
+      const id = this.deck[i];
+      if (!id) { bar.appendChild(el('div', 'rbtn empty', '<div class="ic">＋</div>')); continue; }
+      const d = UNITS[id], b = el('button', 'rbtn ' + rarity(d));
+      b.innerHTML = `<span class="k">${i + 1}</span><span class="q" style="display:none"></span><div class="ic" style="background:${d.color}">${d.name[0]}<em>${this.prog.ulv(id)}</em></div><span class="nm">${d.name}</span><span class="cs">${d.cost}</span><span class="tp">${ARM[d.armor]}</span><span class="pg"></span>`;
+      let tm = 0;
+      b.onpointerdown = (e) => { this.longFlag = false; clearTimeout(tm); tm = setTimeout(() => { this.longFlag = true; this.info(id); }, e.pointerType === 'mouse' ? 99999 : 380); };
+      const end = () => { clearTimeout(tm); this.info(null); };
+      b.onpointerup = end; b.onpointerleave = end; b.onpointercancel = end;
+      b.onmouseenter = () => this.info(id); b.onmouseleave = () => this.info(null);
+      b.onclick = () => { if (this.longFlag) { this.longFlag = false; return; } this.h.onRecruit(id); };
+      bar.appendChild(b); this.btns[id] = { b, q: b.querySelector('.q'), cs: b.querySelector('.cs') };
+    }
   }
   /** Ficha de una tropa: estadísticas, a qué armaduras daña más, quién la vence y a quién vence. */
   info(id) {
@@ -169,7 +213,7 @@ export class UI {
   denied(reason) { if (REASON[reason]) this.toast(REASON[reason]); }
 
   attach(game) {
-    this.game = game; this.acc = 99; $('upgrades').classList.add('hidden'); $('h-up').classList.remove('on');
+    this.game = game; this.acc = 99; this.buildBar(); $('upgrades').classList.add('hidden'); $('h-up').classList.remove('on');
     $('h-n0').textContent = ARMIES[game.army].name.toUpperCase(); $('h-n1').textContent = ARMIES[1 - game.army].name.toUpperCase();
     document.documentElement.style.setProperty('--c0', ARMIES[game.army].css);
     $('h-b0').style.background = ARMIES[game.army].css; $('h-b1').style.background = ARMIES[1 - game.army].css;
@@ -191,7 +235,7 @@ export class UI {
       hb.querySelector('.hc').textContent = cd <= 0 ? 'LISTA' : Math.ceil(cd) + ' s'; hb.style.setProperty('--p', 1 - cd / H.cd);
     }
     $('h-wave').textContent = (g.abyss ? 'PISO ' + g.floor + ' · ' : '') + 'OLEADA ' + g.wave; $('h-time').textContent = fmtTime(g.time);
-    for (const id of ORDER) {
+    for (const id of this.deck) {
       const w = this.btns[id], tr = g.train[0][id], why = g.canRecruit(0, id), lock = !g.unlocked.includes(id);
       w.b.classList.toggle('no', !!why); w.b.classList.toggle('lock', lock); w.cs.textContent = lock ? '🔒' : UNITS[id].cost;
       w.q.style.display = tr.queue ? '' : 'none'; w.q.textContent = tr.queue;
@@ -203,20 +247,21 @@ export class UI {
       w.b.classList.toggle('no', max || e.gold < u.costs[lv]);
     }
   }
+  /** Modo clasificatoria: no hay reinicio y "salir" cuenta como rendirse. */
+  setRanked(on) { this.ranked = on; $('p-restart').classList.toggle('hidden', on); $('p-menu').textContent = on ? 'RENDIRSE (cuenta como derrota)' : 'SALIR AL MENÚ'; }
   end(g, rep = {}) {
-    const win = g.over.winner === 0, t = $('e-title'), ab = g.abyss;
-    t.textContent = ab ? 'PISO ' + g.floor : (win ? 'VICTORIA' : 'DERROTA'); t.className = ab || win ? '' : 'lose';
-    $('e-sub').textContent = ab ? 'Tu castillo cayó en el piso ' + g.floor : (win ? 'La base enemiga ha caído' : 'Tu base ha sido destruida');
+    const win = g.over.winner === 0, t = $('e-title');
+    t.textContent = win ? 'VICTORIA' : 'DERROTA'; t.className = win ? '' : 'lose';
+    $('e-sub').textContent = win ? 'La base enemiga ha caído' : 'Tu base ha sido destruida';
     const s = g.stats[0]; $('e-stats').innerHTML = `<div><b>${fmtTime(g.time)}</b>Duración</div><div><b>${s.kills}</b>Bajas</div><div><b>${s.lost}</b>Pérdidas</div><div><b>${s.spawned}</b>Reclutados</div><div><b>${g.wave}</b>Oleada</div>`;
     const L = [];
-    if (rep.stars) L.push('<b>' + '★'.repeat(rep.stars) + '☆'.repeat(3 - rep.stars) + '</b> estrellas');
-    if (rep.glory) L.push('Gloria ganada: <b>+' + rep.glory + '</b> (total ' + this.prog.glory + ')');
-    if (rep.best) L.push('<b>¡Nuevo récord del Abismo: piso ' + rep.floor + '!</b>');
-    if (rep.newUnits && rep.newUnits.length) L.push('Tropas desbloqueadas: <b>' + rep.newUnits.map(u => UNITS[u].name).join(', ') + '</b>');
-    if (rep.newHeroes && rep.newHeroes.length) L.push('Héroes desbloqueados: <b>' + rep.newHeroes.map(h => HEROES[h].name).join(', ') + '</b>');
-    if (rep.mode === 'campaign' && !win) L.push('Consejo: mejora tu economía y usa tu héroe en el momento justo.');
-    $('e-reward').innerHTML = L.join('<br>');
-    $('e-next').classList.toggle('hidden', !rep.next); $('e-again').textContent = rep.mode === 'campaign' ? (win ? 'REPETIR NIVEL' : 'REINTENTAR') : 'OTRA BATALLA';
+    if (rep.mode === 'ranked') {
+      L.push(`Puntos: <b style="color:${win ? '#8fe08f' : '#ff9a8a'}">${rep.delta >= 0 ? '+' : ''}${rep.delta}</b> · Rango: <b style="color:${rep.rank.col}">${rep.rank.icon} ${rep.rank.label}</b>`);
+      if (rep.up) L.push('<b>¡SUBES A ' + rep.up.toUpperCase() + '!</b>');
+    }
+    if (rep.gold) L.push('Oro: <b>+' + rep.gold + ' 🪙</b>'); if (rep.gems) L.push('Diamantes: <b>+' + rep.gems + ' 💎</b>');
+    if (rep.mode === 'training') L.push('Entrenamiento: no cambia tu rango.');
+    $('e-reward').innerHTML = L.join('<br>'); $('e-again').textContent = rep.mode === 'ranked' ? 'OTRA CLASIFICATORIA' : 'OTRA BATALLA';
     this.show('end'); this.hud(false);
   }
 }
