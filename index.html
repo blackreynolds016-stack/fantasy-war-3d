@@ -14,54 +14,65 @@
 
   <div id="loading" class="screen show"><div class="logo">FANTASY <i>WAR</i> 3D</div><div class="bar"><i id="load-bar"></i></div><p id="load-txt">Cargando ejércitos…</p></div>
 
-  <section id="menu" class="screen">
+  <header id="appbar" class="hidden">
+    <button id="ab-prof" class="prof"><span class="rk" id="ab-icon">🥉</span><span class="pf"><b id="ab-name">Comandante</b><small id="ab-rank">Bronce III</small><i><u id="ab-bar"></u></i></span></button>
+    <div class="cur"><span class="coin" id="ab-gold">0</span><span class="gem" id="ab-gems">0</span><button id="ab-set" class="mini">⚙</button></div>
+  </header>
+  <nav id="navbar" class="hidden">
+    <button data-go="menu"><i>⚔</i>JUGAR</button><button data-go="troops"><i>🛡</i>TROPAS</button><button data-go="heroes"><i>🦸</i>HÉROES</button><button data-go="shop"><i>💎</i>TIENDA</button>
+  </nav>
+
+  <section id="menu" class="screen app home">
+    <div class="skyline"></div>
     <div class="logo">FANTASY <i>WAR</i> 3D</div>
     <p class="tag">Dos ejércitos. Una sola base en pie.</p>
-    <button class="btn big gold" id="m-play">JUGAR</button>
-    <button class="btn" id="m-units">PERSONAJES</button>
-    <button class="btn" id="m-settings">AJUSTES</button>
+    <button class="btn big gold play" id="m-play"><span>JUGAR</span><small id="m-play-sub">Clasificatoria · Bronce III</small></button>
+    <button class="btn big" id="m-train"><span>ENTRENAMIENTO</span><small>Sin puntos · practica con tu mazo</small></button>
+    <button class="btn chest" id="m-daily">🎁 COFRE DIARIO</button>
   </section>
 
-  <section id="modes" class="screen">
-    <h2>ELIGE UN MODO</h2><p class="tag" id="md-info"></p>
-    <button class="btn big gold" id="md-camp">CAMPAÑA</button>
-    <button class="btn big" id="md-quick">BATALLA RÁPIDA</button>
-    <button class="btn big" id="md-abyss">ABISMO</button>
-    <button class="btn" id="md-forge">FORJA</button>
-    <button class="btn" id="md-back">VOLVER</button>
+  <section id="play" class="screen app">
+    <h2>CLASIFICATORIA</h2>
+    <div class="rankcard"><div class="big" id="pl-icon">🥉</div><div class="rc"><b id="pl-rank">Bronce III</b><div class="rbar"><u id="pl-bar"></u></div><small id="pl-pts">0 / 100 pts</small></div>
+      <div class="wl"><b id="pl-wl">0 V · 0 D</b><small id="pl-streak">Racha 0</small></div></div>
+    <div class="stats"><div><b id="pl-rival">Fácil</b>Rival</div><div><b id="pl-win">+25</b>Victoria</div><div><b id="pl-lose">−15</b>Derrota</div></div>
+    <div class="deckrow" id="pl-deck"></div>
+    <div class="row"><button class="btn" id="pl-back">VOLVER</button><button class="btn big gold" id="pl-go">¡BUSCAR PARTIDA!</button></div>
   </section>
 
-  <section id="campaign" class="screen scroll">
-    <h2>CAMPAÑA</h2><p class="tag" id="c-info"></p><div class="cards lv" id="c-levels"></div>
-    <div class="row"><button class="btn" id="c-back">VOLVER</button></div>
-  </section>
-
-  <section id="brief" class="screen">
-    <h2 id="b-title">NIVEL</h2><p class="tag" id="b-desc"></p><div class="stats" id="b-info"></div>
-    <div class="grid"><div class="group"><h3>Héroe</h3><div class="opts" id="b-hero"></div></div><div class="group"><h3>Ejército</h3><div class="opts" id="b-army"></div></div></div>
-    <div class="row"><button class="btn" id="b-back">VOLVER</button><button class="btn big gold" id="b-go">¡A COMBATIR!</button></div>
-  </section>
-
-  <section id="forge" class="screen scroll">
-    <h2>FORJA</h2><p class="tag">Gastas Gloria en mejoras permanentes para tu ejército. Las ganas jugando.</p><div class="stats"><div><b id="f-glory">0</b>Gloria</div></div>
-    <div class="cards" id="f-list"></div>
-    <div class="row"><button class="btn" id="f-back">VOLVER</button></div>
-  </section>
-
-  <section id="setup" class="screen">
-    <h2 id="s-title">PREPARA LA BATALLA</h2>
+  <section id="setup" class="screen app">
+    <h2>ENTRENAMIENTO</h2><p class="tag">Sin puntos de rango. Ganas un poco de oro por cada batalla.</p>
     <div class="grid">
-      <div class="group" id="s-diff-g"><h3>Dificultad</h3><div class="opts" id="s-diff"></div></div>
+      <div class="group"><h3>Dificultad</h3><div class="opts" id="s-diff"></div></div>
       <div class="group"><h3>Ejército</h3><div class="opts" id="s-army"></div></div>
-      <div class="group"><h3>Héroe</h3><div class="opts" id="s-hero"></div></div>
       <div class="group"><h3>Mapa</h3><div class="opts" id="s-map"></div></div>
     </div>
     <div class="row"><button class="btn" id="s-back">VOLVER</button><button class="btn big gold" id="s-go">¡A COMBATIR!</button></div>
   </section>
 
-  <section id="units" class="screen scroll">
-    <h2>PERSONAJES</h2><div class="cards" id="u-cards"></div>
-    <div class="row"><button class="btn" id="u-back">VOLVER</button></div>
+  <section id="troops" class="screen app two">
+    <div class="col">
+      <h3>Mazo de batalla <b id="t-count">0/9</b> <small>toca una tropa para ver, mejorar o equipar</small></h3>
+      <div class="deckrow" id="t-deck"></div>
+      <h3>Tus tropas</h3><div class="roster" id="t-roster"></div>
+    </div>
+    <aside class="detail" id="t-detail"></aside>
+  </section>
+
+  <section id="heroes" class="screen app two">
+    <div class="col"><h3>Héroes <small>1 héroe por batalla</small></h3><div class="roster hh" id="h-roster"></div></div>
+    <aside class="detail" id="h-detail"></aside>
+  </section>
+
+  <section id="shop" class="screen app scroll">
+    <h2>TIENDA</h2>
+    <div class="shopgrid">
+      <div class="deal"><b>🎁 Cofre diario</b><small>150 de oro y 3 diamantes cada 20 horas.</small><button class="btn gold" id="sh-daily">RECLAMAR</button></div>
+      <div class="deal"><b>🔄 Cambiar diamantes</b><small>5 💎 → 500 de oro</small><button class="btn" id="sh-ex">CAMBIAR</button></div>
+    </div>
+    <h3>Paquetes de diamantes</h3>
+    <div class="packs" id="sh-packs"></div>
+    <p class="note">Las compras con dinero real todavía no están activas: se habilitarán cuando el juego se publique como app de Android (con Google Play). Mientras tanto, los diamantes también se ganan subiendo de rango y con el cofre diario.</p>
   </section>
 
   <section id="settings" class="screen">
@@ -100,7 +111,7 @@
     <button class="btn big gold" id="p-resume">CONTINUAR</button><button class="btn" id="p-restart">REINICIAR</button><button class="btn" id="p-settings">AJUSTES</button><button class="btn" id="p-menu">SALIR AL MENÚ</button></section>
 
   <section id="end" class="screen"><h1 id="e-title">VICTORIA</h1><p id="e-sub"></p><div class="stats" id="e-stats"></div><div id="e-reward"></div>
-    <div class="row"><button class="btn big gold hidden" id="e-next">SIGUIENTE NIVEL</button><button class="btn big" id="e-again">OTRA BATALLA</button><button class="btn" id="e-menu">MENÚ</button></div></section>
+    <div class="row"><button class="btn big gold" id="e-again">OTRA PARTIDA</button><button class="btn" id="e-menu">MENÚ</button></div></section>
 
   <script type="module" src="js/main.js"></script>
 </body>
