@@ -6,17 +6,19 @@ import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import { UNITS, ORDER, attackTimes } from './units.js';
 import * as Tex from './textures.js';
 
+export const HERO_MODELS = ['valeria', 'ignis', 'aldric', 'sora'];   // comandantes (solo visuales)
 export const templates = {};   // id -> { scene, clips:Map } | { fallback:true }
 export async function loadModels(onProgress, base = './models/') {
   const loader = new GLTFLoader(); let done = 0; const failed = [];
-  await Promise.all(ORDER.map(id => new Promise(res => {
+  const list = [...ORDER, ...HERO_MODELS];
+  await Promise.all(list.map(id => new Promise(res => {
     loader.load(base + id + '.glb', g => {
       const clips = new Map(g.animations.map(a => [a.name, a]));
       const ok = ['idle', 'walk', 'run', 'attack', 'hit', 'die', 'win'].every(n => clips.has(n));
       let skinned = false; g.scene.traverse(o => { if (o.isSkinnedMesh) skinned = true; });
       if (ok && skinned) { templates[id] = { scene: g.scene, clips }; g.scene.traverse(o => { if (o.isMesh && o.material) { o.material.userData.unit = id; Tex.register(o.material, id, o.material.name === 'team'); } }); } else { templates[id] = { fallback: true }; failed.push(id); }
-      onProgress && onProgress(++done / ORDER.length); res();
-    }, undefined, () => { templates[id] = { fallback: true }; failed.push(id); onProgress && onProgress(++done / ORDER.length); res(); });
+      onProgress && onProgress(++done / list.length); res();
+    }, undefined, () => { templates[id] = { fallback: true }; failed.push(id); onProgress && onProgress(++done / list.length); res(); });
   })));
   return failed;
 }

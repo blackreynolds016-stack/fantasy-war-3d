@@ -28,7 +28,9 @@ export function pickTarget(u, enemies, base) {
 }
 export const baseEdge = (u, base) => Math.max(0, Math.abs(base.x - u.x) - (base.r ?? BASE_HALF));
 /** Torre con corona: se levanta delante de cada castillo y hay que derribarla antes de dañar el castillo. */
-export const TOWER = { hp: 1500, range: 14, dmg: 12, atk: 1.7, dist: 10, r: 1.5 };
+/** Bastón con Corona (la base): sube de nivel con el tiempo, y su escudo se activa solo cuando recibe daño. */
+export const STAFF = { every: 75, max: 5, hp: 0.30, dur: 6, cd0: 20, shield: (lv) => 0.10 + 0.03 * lv, cd: (lv) => Math.max(25, 50 - 4 * lv) };
+export const STAFF_R = 1.8;
 
 /** ¿Está el objetivo al alcance? Para unidades se mide entre centros más el radio del objetivo. */
 export function inRange(u, t) {

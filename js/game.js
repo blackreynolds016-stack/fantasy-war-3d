@@ -2,7 +2,7 @@
    Equipo 0 = jugador (avanza hacia +X), equipo 1 = IA (avanza hacia -X). */
 import { UNITS, ORDER, ARMY_CAP, attackTimes } from './units.js';
 import { Economy, UPGRADES, START_GOLD } from './economy.js';
-import { computeDamage, pickTarget, inRange, baseEdge, Projectile, DETECT, BASE_HALF, TOWER } from './combat.js';
+import { computeDamage, pickTarget, inRange, baseEdge, Projectile, DETECT, BASE_HALF, STAFF, STAFF_R } from './combat.js';
 import { AI } from './ai.js';
 import { HEROES, HERO_ORDER, HERO_START_CD, BUFF } from './heroes.js';
 import { ABYSS } from './campaign.js';
@@ -27,13 +27,9 @@ export class Game {
     this.eco[0].permDef = 1 - 0.03 * (pm.def || 0); this.cdMul = 1 - 0.04 * (pm.cd || 0);
     this.abyss = !!opts.abyss; this.floor = 1;
     this.unitMul = opts.unitMul || {}; this.heroMod = opts.heroMod || {};   // mejoras del perfil (solo el jugador): por tropa {hp, dmg} y del héroe {power, r, cd, dur}
-    const bhp = 6000;
-    this.bases = [
-      { isBase: true, team: 0, x: -half, z: 0, hp: bhp * army0.baseHp * (1 + 0.06 * (pm.hp || 0)), maxHp: bhp * army0.baseHp * (1 + 0.06 * (pm.hp || 0)), dead: false, r: BASE_HALF },
-      { isBase: true, team: 1, x: half, z: 0, hp: bhp * army1.baseHp * (aiMods.baseHpMul ?? 1), maxHp: bhp * army1.baseHp * (aiMods.baseHpMul ?? 1), dead: false, r: BASE_HALF },
-    ];
-    this.towers = [0, 1].map(team => ({ isBase: true, isTower: true, team, x: this.bases[team].x + (team === 0 ? 1 : -1) * TOWER.dist, z: 0, hp: TOWER.hp, maxHp: TOWER.hp, dead: false, r: TOWER.r, ty: 3.2, cd: 1.2,
-      def: { scale: 4.5, dmg: TOWER.dmg, dtype: 'perforante', siege: 1 } }));
+    const bhp = 6000, sl = opts.staffLv || [1, 1];
+    const staff = (team, hp0, lv) => ({ isBase: true, isStaff: true, team, x: team === 0 ? -half : half, z: 0, hp0, lv, lvT: 0, maxHp: hp0 * (1 + STAFF.hp * (lv - 1)), hp: hp0 * (1 + STAFF.hp * (lv - 1)), dead: false, r: STAFF_R, shield: { t: 0, hp: 0, cd: STAFF.cd0 } });
+    this.bases = [staff(0, bhp * army0.baseHp * (1 + 0.06 * (pm.hp || 0)), sl[0] || 1), staff(1, bhp * army1.baseHp * (aiMods.baseHpMul ?? 1), sl[1] || 1)];   // el Bastón con Corona es la base de cada ejército
     this.hero = opts.hero ? [opts.hero[0], opts.hero[1] === false ? null : (opts.hero[1] ?? HERO_ORDER[Math.floor(this.rand() * HERO_ORDER.length)])] : [null, null]; this.heroCd = [HERO_START_CD, HERO_START_CD];
     this.train = [{}, {}]; for (const t of [0, 1]) for (const id of ORDER) this.train[t][id] = { queue: 0, t: 0 };
     this.stats = [{ kills: 0, lost: 0, spawned: 0, damage: 0 }, { kills: 0, lost: 0, spawned: 0, damage: 0 }];
@@ -43,8 +39,8 @@ export class Game {
   }
   drain() { const e = this.events; this.events = []; return e; }
   emit(e) { if (this.events.length < 600) this.events.push(e); }
-  /** Lo que el enemigo debe golpear primero: la torre mientras exista; después, el castillo. */
-  objective(team) { const t = this.towers[team]; return t.dead ? this.bases[team] : t; }
+  /** Objetivo del enemigo: el Bastón con Corona. */
+  objective(team) { return this.bases[team]; }
   aliveOf(team) { return this.units.filter(u => u.team === team && u.state !== 'dead'); }
   count(team) { let n = 0; for (const u of this.units) if (u.team === team && u.state !== 'dead') n++; return n; }
 
@@ -103,7 +99,7 @@ export class Game {
     }
     this.alive[0].length = 0; this.alive[1].length = 0; for (const u of this.units) if (u.state !== 'dead') this.alive[u.team].push(u);
     for (const u of this.units) if (u.state !== 'dead') this.updateUnit(u, dt);
-    this.towerFire(dt); this.separate(dt); this.updateProjectiles(dt); this.cleanup(dt); this.checkEnd();
+    this.staffUpdate(dt); this.separate(dt); this.updateProjectiles(dt); this.cleanup(dt); this.checkEnd();
   }
 
   updateUnit(u, dt) {
@@ -185,14 +181,17 @@ export class Game {
     const gap = (tx - u.x) * u.dir;
     if (gap > 0.3) { u.x += u.dir * Math.min(gap, d.speed * dt); u.moving = true; u.dirx = u.dir; } else u.moving = false;
   }
-  towerFire(dt) {
-    for (const tw of this.towers) {
-      if (tw.dead) continue; tw.cd -= dt; if (tw.cd > 0) continue;
-      let best = null, bd = TOWER.range; for (const e of this.alive[1 - tw.team]) { const d = Math.hypot(e.x - tw.x, e.z - tw.z); if (d < bd) { bd = d; best = e; } }
-      if (!best) { tw.cd = 0.3; continue; }
-      tw.cd = TOWER.atk; const p = new Projectile('arrow', tw, best, 0, tw.team, 0, tw.def); p.srcUnit = tw; this.projectiles.push(p); this.emit({ t: 'proj', p, tower: true });
+  /** El Bastón sube de nivel con el tiempo (más vida) y tiene un escudo que se activa solo al recibir daño. */
+  staffUpdate(dt) {
+    for (const b of this.bases) {
+      if (b.dead) continue; b.lvT += dt;
+      if (b.lv < STAFF.max && b.lvT >= STAFF.every) { b.lvT -= STAFF.every; this.staffUp(b, b.lv + 1); }
+      const s = b.shield;
+      if (s.t > 0) { s.t -= dt; if (s.t <= 0) this.shieldOff(b); } else if (s.cd > 0) s.cd -= dt;
     }
   }
+  staffUp(b, lv) { b.lv = lv; b.maxHp = b.hp0 * (1 + STAFF.hp * (lv - 1)); b.hp = Math.min(b.maxHp, b.hp + b.hp0 * STAFF.hp); this.emit({ t: 'staffUp', team: b.team, lv }); }
+  shieldOff(b) { const s = b.shield; s.t = 0; s.hp = 0; s.cd = STAFF.cd(b.lv); this.emit({ t: 'shield', team: b.team, on: false }); }
   startAttack(u, t) {
     const d = u.def, at = attackTimes(d);
     u.state = 'attack'; u.winding = true; u.windup = at.windup; u.animLeft = Math.max(at.dur, d.atk * 0.6); u.cd = d.atk; u.attackTarget = t;
@@ -221,10 +220,13 @@ export class Game {
     if (t.hp <= 0) this.kill(t, srcTeam);
   }
   hitBase(b, dmg, src) {
-    if (b.dead) return; if (!b.isTower && !this.towers[b.team].dead) return;   // el castillo está protegido por su torre
+    if (b.dead) return; const s = b.shield;
+    if (s.t <= 0 && s.cd <= 0) { s.t = STAFF.dur; s.hp = b.maxHp * STAFF.shield(b.lv); this.emit({ t: 'shield', team: b.team, on: true }); }   // escudo automático
+    let blocked = false;
+    if (s.t > 0) { const ab = Math.min(s.hp, dmg); s.hp -= ab; dmg -= ab; blocked = true; if (s.hp <= 0) this.shieldOff(b); }
     b.hp -= dmg; this.stats[src.team].damage += dmg;
-    this.emit({ t: 'baseHit', team: b.team, tower: !!b.isTower, x: b.x, z: src.z, dmg });
-    if (b.hp <= 0) { b.hp = 0; b.dead = true; this.emit({ t: b.isTower ? 'towerDown' : 'baseDown', team: b.team }); }
+    this.emit({ t: 'baseHit', team: b.team, x: b.x, z: src.z, dmg, blocked });
+    if (b.hp <= 0) { b.hp = 0; b.dead = true; this.emit({ t: 'baseDown', team: b.team }); }
   }
   kill(t, killerTeam) {
     t.state = 'dead'; t.deadT = 0; t.hp = 0; t.moving = false; this.eco[t.team].popUsed -= t.def.pop; this.eco[t.team].unitInc -= t.def.inc || 0; this.stats[t.team].lost++; this.stats[killerTeam].kills++;
@@ -277,8 +279,8 @@ export class Game {
   }
   /** Abismo: al caer el castillo enemigo se alza otro más fuerte; tú conservas tu ejército y recibes un bono. */
   nextFloor() {
-    this.floor++; const k = this.floor - 1, b = this.bases[1], t = this.towers[1];
-    b.maxHp = 6000 * (1 + ABYSS.baseHp * k); b.hp = b.maxHp; b.dead = false; t.maxHp = TOWER.hp * (1 + ABYSS.towerHp * k); t.hp = t.maxHp; t.dead = false; t.cd = 2;
+    this.floor++; const k = this.floor - 1, b = this.bases[1];
+    b.hp0 = 6000 * (1 + ABYSS.baseHp * k); b.lv = 1; b.maxHp = b.hp0; b.hp = b.maxHp; b.dead = false; b.shield = { t: 0, hp: 0, cd: STAFF.cd0 };
     this.eco[0].add(ABYSS.gold + ABYSS.goldPerFloor * k); const m = this.bases[0]; m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.25);
     this.ai.baseIncomeMul *= 1 + ABYSS.income; this.eco[1].incomeMul = this.ai.baseIncomeMul * (1 + this.ai.cfg.waveGrow * (this.wave - 1));
     this.emit({ t: 'floor', n: this.floor });

@@ -3,6 +3,7 @@ import { UNITS, ORDER, ARMY_CAP, DAMAGE_MULT, counters } from './units.js';
 import { UPGRADES } from './economy.js';
 import { MAPS, MAP_ORDER, ARMIES } from './maps.js';
 import { HEROES, HERO_ORDER } from './heroes.js';
+import { STAFF } from './combat.js';
 import { SLOTS, MAX_UNIT_LV, MAX_HERO_LV, MAX_STAR, UNIT_PRICE, HERO_PRICE, STAR_COST, HERO_STAR_TXT, unitMulFor, rankOf, TIERS, TIER_COL, TIER_ICON } from './profile.js';
 
 const $ = (id) => document.getElementById(id);
@@ -202,9 +203,7 @@ export class UI {
     const ctx = cv.getContext('2d'), W = cv.width, H = cv.height, L = g.map.length, X = (x) => 6 + (x + L / 2) / L * (W - 12);
     const c0 = ARMIES[g.army].css, c1 = ARMIES[1 - g.army].css;
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = '#2b3a22'; ctx.fillRect(4, H / 2 - 3, W - 8, 6);
-    const fr = [g.bases[0], g.towers[0], ...g.alive[0]];
-    for (const [b, col] of [[g.bases[0], c0], [g.bases[1], c1]]) { ctx.fillStyle = col; ctx.fillRect(X(b.x) - 5, H / 2 - 10, 10, 20); }
-    for (const [t, col] of [[g.towers[0], c0], [g.towers[1], c1]]) if (!t.dead) { ctx.fillStyle = '#f0c850'; ctx.fillRect(X(t.x) - 2, H / 2 - 8, 4, 16); ctx.fillStyle = col; ctx.fillRect(X(t.x) - 2, H / 2 - 8, 4, 4); }
+        for (const [b, col] of [[g.bases[0], c0], [g.bases[1], c1]]) { ctx.fillStyle = col; ctx.fillRect(X(b.x) - 4, H / 2 - 10, 8, 20); ctx.fillStyle = '#f0c850'; ctx.fillRect(X(b.x) - 4, H / 2 - 10, 8, 4); }   // bastón con corona
     for (const u of g.alive[0]) { ctx.fillStyle = c0; ctx.fillRect(X(u.x) - 1.5, H / 2 - 1.5 + (u.z / g.map.zHalf) * 4, 3, 3); }
     for (const u of g.alive[1]) { let seen = false; for (const f of fr) if (Math.abs(f.x - u.x) < 24) { seen = true; break; } if (!seen) continue; ctx.fillStyle = c1; ctx.fillRect(X(u.x) - 1.5, H / 2 - 1.5 + (u.z / g.map.zHalf) * 4, 3, 3); }
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(X(camX - halfW), 3, Math.max(8, X(camX + halfW) - X(camX - halfW)), H - 6);
@@ -227,7 +226,11 @@ export class UI {
     $('h-pop').textContent = e.popUsed + '/' + e.popCap;
     const live = g.liveCount(0), full = live + g.queued(0) >= ARMY_CAP; $('h-army').textContent = live + '/' + ARMY_CAP; $('h-army').style.color = full ? '#ff9a6a' : '';
     $('h-b0').style.width = (100 * g.bases[0].hp / g.bases[0].maxHp) + '%'; $('h-b1').style.width = (100 * g.bases[1].hp / g.bases[1].maxHp) + '%';
-    $('h-t0').style.width = (100 * g.towers[0].hp / g.towers[0].maxHp) + '%'; $('h-t1').style.width = (100 * g.towers[1].hp / g.towers[1].maxHp) + '%';
+    for (const k of [0, 1]) {   // escudo del Bastón: azul y vaciándose si está activo; si no, barra de recarga
+      const b = g.bases[k], s = b.shield, el = $('h-t' + k), act = s.t > 0;
+      el.style.width = (act ? 100 * s.hp / Math.max(1, b.maxHp * STAFF.shield(b.lv)) : 100 * (1 - Math.max(0, s.cd) / STAFF.cd(b.lv))) + '%'; el.parentNode?.classList?.toggle('on', act);
+      $('h-n' + k).textContent = (k === 0 ? 'TU BASTÓN' : 'BASTÓN ENEMIGO') + ' · Nv ' + b.lv;
+    }
     const hb = $('h-hero'), hid = g.hero[0];
     if (!hid) hb.classList.add('hidden'); else {
       const H = HEROES[hid], cd = g.heroCd[0]; hb.classList.remove('hidden'); hb.classList.toggle('rdy', cd <= 0); hb.classList.toggle('cd', cd > 0);

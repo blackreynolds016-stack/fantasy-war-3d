@@ -4,8 +4,8 @@ import { Game } from './game.js';
 import { UNITS } from './units.js';
 import { MAPS, MAP_ORDER, ARMIES } from './maps.js';
 import { DIFFICULTY } from './ai.js';
-import { loadModels, setTeamColors, UnitView } from './animations.js';
-import { buildWorld, wireFlags } from './world.js';
+import { loadModels, setTeamColors, UnitView, templates } from './animations.js';
+import { buildWorld } from './world.js';
 import { Effects } from './effects.js';
 import { initAudio, setVolume, setEnabled, sfx } from './audio.js';
 import { UI } from './ui.js';
@@ -97,8 +97,25 @@ function placeCamera(dt) {
 const halfView = () => cam.dist * 0.5 * Math.tan(38 * Math.PI / 360) * 2 * camera.aspect + 8;
 
 // ---------------------------------------------------------------- batalla
+const heroViews = [];   // comandante de cada ejército (junto a su Bastón); solo visual, no cambia la lógica
+const HERO_STYLE = { valeria: 'spear', ignis: 'staff', aldric: 'great', sora: 'staff' };
+function makeHero(team, id) {
+  const t = templates[id]; if (!t || t.fallback) return;
+  const base = game.bases[team], dir = team === 0 ? 1 : -1, def = { ...UNITS.escudero, style: HERO_STYLE[id] || 'sword', scale: 1.4, speed: 0 };
+  const u = { uid: -10 - team, id, def, team, dir, x: base.x + dir * 3.2, z: 1.9, state: 'idle', moving: false, hp: 1, maxHp: 1, deadT: 0, atkT: 0 };
+  const v = new UnitView(u, QUAL[qual].shadow > 0); scene.add(v.root); heroViews[team] = { u, v };
+}
+function updateHeroes(dt) {
+  for (const h of heroViews) {
+    if (!h) continue; const u = h.u;
+    if (game.over && game.over.winner !== u.team) { u.state = 'dead'; u.deadT += dt; }
+    else if (u.atkT > 0) { u.atkT -= dt; u.state = 'attack'; } else u.state = 'idle';
+    h.v.update(dt, game.over, cam.x, halfView()); h.v.prev = u.state;
+  }
+}
 function clearBattle() {
   for (const v of views.values()) { scene.remove(v.root); v.dispose(); } views.clear();
+  for (let i = 0; i < heroViews.length; i++) if (heroViews[i]) { scene.remove(heroViews[i].v.root); heroViews[i].v.dispose(); } heroViews.length = 0;
   if (fx) { fx.clear(); } if (W) { W.dispose(); W = null; }
 }
 function startBattle(c) {
@@ -112,8 +129,9 @@ function startBattle(c) {
   fxQ.length = 0;
   game = new Game({ map: { length: map.length, zHalf: map.zHalf }, difficulty: diff, army: army0, seed: (Math.random() * 1e9) | 0,
     ai: { incomeMul: m.mul }, hero: [heroId, undefined],
-    unlocked: prog.unlockedUnits(), unitMul: prog.unitMuls(), heroMod: prog.heroMod(heroId), perm: prog.perm() });
-  W = buildWorld(scene, map, armies, qual); if (!W.flags.length) wireFlags(W); W.setShadows(QUAL[qual].shadow);
+    staffLv: [mode === 'ranked' ? 1 + Math.floor(prog.rank.tier / 2) : 1, 1], unlocked: prog.unlockedUnits(), unitMul: prog.unitMuls(), heroMod: prog.heroMod(heroId), perm: prog.perm() });
+  W = buildWorld(scene, map, armies, qual); W.setShadows(QUAL[qual].shadow); for (const t of [0, 1]) W.setStaffLevel(t, game.bases[t].lv);
+  for (const t of [0, 1]) if (game.hero[t]) makeHero(t, game.hero[t]);
   if (!fx) fx = new Effects(scene, QUAL[qual].parts); fx.setCap(QUAL[qual].parts); fx.clear();
   cam.x = game.bases[0].x + 14; cam.auto = true; cam.all = false; cam.dist = cam.distT = 17; endT = 0; paused = false; res = 1; applyRes();
   ui.attach(game); ui.hud(true); ui.show('none'); running = true; sfx('horn');
@@ -141,6 +159,7 @@ function handle(ev) {
     case 'proj': if (near(ev.p.x0 ?? cam.x)) snd(ev.p.kind === 'fire' ? 'magic' : 'arrow', 0.1); break;
     case 'death': if (near(ev.u.x)) snd('death', 0.1); break;
     case 'skill': {
+      const hv = heroViews[ev.team]; if (hv) hv.u.atkT = 0.9;
       const H = HEROES[ev.id]; ui.toast(ev.team === 0 ? H.skill + '!' : 'Enemigo: ' + H.skill);
       if (ev.kind === 'rain') { snd('arrow', 0); for (let i = 0; i < 16; i++) fxQ.push({ t: i * 0.05, f: () => { const x = ev.x + (Math.random() - .5) * 2 * ev.r, z = (Math.random() - .5) * 6; fx.slash(x, 1.2, z, 1, false); fx.dust(x, z, 2); } }); }
       else if (ev.kind === 'fire') ev.spots.forEach((sx, i) => fxQ.push({ t: i * 0.3, f: () => { fx.explosion(sx, (Math.random() - .5) * 3, ev.r, 'fire'); snd('boom', 0); } }));
@@ -151,14 +170,15 @@ function handle(ev) {
     case 'heal': if (near(ev.u.x)) { fx.burst(ev.u.x, 1.4, ev.u.z, 7, { color: 0x7bff9a, speed: 1.2, life: .7, size: .22, gravity: -2, up: 2 }); snd('upgrade', 0.3); } break;
     case 'coin': if (ev.team === 0) { fx.coin(ev.x, 1.6, ev.z); snd('coin', 0.15); } break;
     case 'explode': fx.explosion(ev.x, ev.z, ev.r, ev.kind); if (near(ev.x)) snd(ev.kind === 'fire' ? 'boom' : 'heavy', 0.1); break;
-    case 'baseHit': { const c = W && (ev.tower ? W.towers[ev.team] : W.castles[ev.team]); if (c) { c.userData.shake = 0.25; } fx.smoke(ev.x, 3 + Math.random() * 2, ev.z); snd('heavy', 0.15); break; }
-    case 'towerDown': { const c = W && W.towers[ev.team]; if (c) c.userData.fall = 0.001; fx.castleBoom(game.towers[ev.team].x); snd('boom', 0); ui.toast(ev.team === 0 ? '¡Tu torre cayó!' : '¡Torre enemiga destruida!'); break; }
-    case 'baseDown': { const c = W && W.castles[ev.team]; if (c) c.userData.fall = 0.001; fx.castleBoom(game.bases[ev.team].x); snd('boom', 0); break; }
+    case 'baseHit': { const c = W && W.staffs[ev.team]; if (c) c.userData.shake = ev.blocked ? 0.08 : 0.25; if (ev.blocked) fx.burst(ev.x, 3, ev.z, 3, { color: 0x7fe0ff, speed: 2, life: .35, size: .25 }); else fx.smoke(ev.x, 3 + Math.random() * 2, ev.z); snd(ev.blocked ? 'upgrade' : 'heavy', 0.15); break; }
+    case 'staffUp': { if (W) W.setStaffLevel(ev.team, ev.lv); const x = game.bases[ev.team].x; fx.burst(x, 3.5, 0, 24, { color: 0xffd35a, speed: 4, life: 1.1, size: .3, gravity: -1 }); ui.toast(ev.team === 0 ? '¡Tu Bastón sube a nivel ' + ev.lv + '!' : 'El Bastón enemigo sube a nivel ' + ev.lv); snd('upgrade', 0); break; }
+    case 'shield': { if (W) W.setShield(ev.team, ev.on); if (ev.on) { ui.toast(ev.team === 0 ? '¡Escudo del Bastón activado!' : 'Escudo enemigo activado'); snd('horn', 0.4); } break; }
+    case 'baseDown': { const c = W && W.staffs[ev.team]; if (c) { c.userData.fall = 0.001; c.userData.shieldOn = false; } fx.castleBoom(game.bases[ev.team].x); snd('boom', 0); break; }
     case 'wave': ui.toast('¡OLEADA ' + ev.n + '!'); snd('horn', 1); break;
     case 'upgrade': if (ev.team === 0) snd('upgrade', 0.1); break;
     case 'floor': {
       ui.toast('¡PISO ' + ev.n + '!'); snd('horn', 0);
-      for (const c of [W.castles[1], W.towers[1]]) { const u = c.userData; u.fall = 0; c.position.y = u.y0 ?? c.position.y; c.rotation.z = 0; c.scale.y = 1; }
+      { const c = W.staffs[1], u = c.userData; u.fall = 0; c.position.y = u.y0 ?? c.position.y; c.rotation.z = 0; c.scale.y = 1; W.setStaffLevel(1, 1); W.setShield(1, false); }
       break;
     }
     case 'over': endT = 2.4; report = makeReport(); snd(ev.winner === 0 ? 'victory' : 'defeat', 0); break;
@@ -176,11 +196,11 @@ function leave() {
 }
 function castleAnim(dt) {
   if (!W) return;
-  W.castles.concat(W.towers).forEach((c, i) => {
+  W.staffs.forEach((c, i) => {
     i %= 2;
     const u = c.userData; if (c.userData.x0 === undefined) { u.x0 = c.position.x; u.y0 = c.position.y; }
     if (u.shake > 0) { u.shake -= dt; c.position.x = u.x0 + (Math.random() - .5) * 0.12; } else c.position.x = u.x0;
-    if (u.fall > 0) { u.fall = Math.min(1, u.fall + dt * 0.35); c.position.y = u.y0 - u.fall * (u.sink ?? 3.5); c.rotation.z = (i === 0 ? 1 : -1) * u.fall * 0.12; c.scale.y = 1 - u.fall * 0.35; if (Math.random() < 0.3) fx.smoke(u.x0 + (Math.random() - .5) * 5, 2 + Math.random() * 2, (Math.random() - .5) * 3); }
+    if (u.fall > 0) { u.fall = Math.min(1, u.fall + dt * 0.35); c.position.y = u.y0 - u.fall * (u.sink ?? 3.5); c.rotation.z = (i === 0 ? 1 : -1) * u.fall * 0.12; c.scale.y = 1 - u.fall * 0.25; if (Math.random() < 0.3) fx.smoke(u.x0 + (Math.random() - .5) * 5, 2 + Math.random() * 2, (Math.random() - .5) * 3); }
   });
 }
 
@@ -194,7 +214,7 @@ function loop(now) {
       for (let i = fxQ.length - 1; i >= 0; i--) { fxQ[i].t -= raw; if (fxQ[i].t <= 0) { fxQ[i].f(); fxQ.splice(i, 1); } }
       for (const v of views.values()) v.update(raw * (game.speed), game.over, cam.x, halfView());
       fx.syncProjectiles(game.projectiles); fx.update(raw, camera); fx.bars(game.units, cam.x, halfView());
-      W.update(raw, cam.x); castleAnim(raw); ui.tick(raw); ui.drawMini(cam.x, halfView()); perfTick(raw);
+      W.update(raw, cam.x); castleAnim(raw); updateHeroes(raw); ui.tick(raw); ui.drawMini(cam.x, halfView()); perfTick(raw);
     }
     placeCamera(raw);
   } else { cam.x += raw * 0.6; camera.position.set(cam.x % 20, 6, 26); camera.lookAt(cam.x % 20, 2, 0); }
