@@ -1,0 +1,107 @@
+{
+ "version": 1,
+ "colorSpace": {
+  "albedo": "srgb",
+  "normal": "linear",
+  "orm": "linear"
+ },
+ "orm": "R=AO G=rugosidad B=metal",
+ "units": {
+  "recluta": {
+   "albedo": "recluta_albedo.jpg",
+   "normal": "recluta_normal.jpg",
+   "orm": "recluta_orm.jpg",
+   "albedoHD": "recluta_albedoHD.jpg"
+  },
+  "escudero": {
+   "albedo": "escudero_albedo.jpg",
+   "normal": "escudero_normal.jpg",
+   "orm": "escudero_orm.jpg",
+   "albedoHD": "escudero_albedoHD.jpg"
+  },
+  "caballero": {
+   "albedo": "caballero_albedo.jpg",
+   "normal": "caballero_normal.jpg",
+   "orm": "caballero_orm.jpg",
+   "albedoHD": "caballero_albedoHD.jpg"
+  },
+  "arquero": {
+   "albedo": "arquero_albedo.jpg",
+   "normal": "arquero_normal.jpg",
+   "orm": "arquero_orm.jpg",
+   "albedoHD": "arquero_albedoHD.jpg"
+  },
+  "lancero": {
+   "albedo": "lancero_albedo.jpg",
+   "normal": "lancero_normal.jpg",
+   "orm": "lancero_orm.jpg",
+   "albedoHD": "lancero_albedoHD.jpg"
+  },
+  "asesino": {
+   "albedo": "asesino_albedo.jpg",
+   "normal": "asesino_normal.jpg",
+   "orm": "asesino_orm.jpg",
+   "albedoHD": "asesino_albedoHD.jpg"
+  },
+  "mago": {
+   "albedo": "mago_albedo.jpg",
+   "normal": "mago_normal.jpg",
+   "orm": "mago_orm.jpg",
+   "albedoHD": "mago_albedoHD.jpg"
+  },
+  "ballestero": {
+   "albedo": "ballestero_albedo.jpg",
+   "normal": "ballestero_normal.jpg",
+   "orm": "ballestero_orm.jpg",
+   "albedoHD": "ballestero_albedoHD.jpg"
+  },
+  "samurai": {
+   "albedo": "samurai_albedo.jpg",
+   "normal": "samurai_normal.jpg",
+   "orm": "samurai_orm.jpg",
+   "albedoHD": "samurai_albedoHD.jpg"
+  },
+  "barbaro": {
+   "albedo": "barbaro_albedo.jpg",
+   "normal": "barbaro_normal.jpg",
+   "orm": "barbaro_orm.jpg",
+   "albedoHD": "barbaro_albedoHD.jpg"
+  },
+  "sacerdote": {
+   "albedo": "sacerdote_albedo.jpg",
+   "normal": "sacerdote_normal.jpg",
+   "orm": "sacerdote_orm.jpg",
+   "albedoHD": "sacerdote_albedoHD.jpg"
+  },
+  "gigante": {
+   "albedo": "gigante_albedo.jpg",
+   "normal": "gigante_normal.jpg",
+   "orm": "gigante_orm.jpg",
+   "albedoHD": "gigante_albedoHD.jpg"
+  },
+  "valeria": {
+   "albedo": "valeria_albedo.jpg",
+   "normal": "valeria_normal.jpg",
+   "orm": "valeria_orm.jpg",
+   "albedoHD": "valeria_albedoHD.jpg"
+  },
+  "ignis": {
+   "albedo": "ignis_albedo.jpg",
+   "normal": "ignis_normal.jpg",
+   "orm": "ignis_orm.jpg",
+   "albedoHD": "ignis_albedoHD.jpg"
+  },
+  "aldric": {
+   "albedo": "aldric_albedo.jpg",
+   "normal": "aldric_normal.jpg",
+   "orm": "aldric_orm.jpg",
+   "albedoHD": "aldric_albedoHD.jpg"
+  },
+  "sora": {
+   "albedo": "sora_albedo.jpg",
+   "normal": "sora_normal.jpg",
+   "orm": "sora_orm.jpg",
+   "albedoHD": "sora_albedoHD.jpg"
+  }
+ }
+}
